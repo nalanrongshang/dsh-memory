@@ -83,8 +83,15 @@ test('smart mode sends a bounded branch request to the configured model and surf
     assert.equal(url,'https://example.test/v1/chat/completions');
     const wire=JSON.parse(options.body);requests.push(wire);
     const payload=JSON.parse(wire.messages[1].content);
-    const applications=payload.candidates.map(item=>({id:item.id,status:item.required.includes('面向内部团队')?'apply':'not_apply',support:['面向内部团队'],missing:[],reason:'当前要求内部使用'}));
-    return new Response(JSON.stringify({model:'test-model',choices:[{message:{content:JSON.stringify({applications})}}]}),{status:200,headers:{'content-type':'application/json'}});
+    const familyId=payload.families.find(item=>item.cue==='编写交付简报').id;
+    const branches=payload.candidates.filter(item=>item.familyId===familyId).map(item=>({
+      id:item.id,
+      status:item.required.includes('面向内部团队')?'applicable':'inapplicable',
+      support:item.required.includes('面向内部团队')?['给内部同事','技术实现细节都要保留']:['不需要对外'],
+      missing:[],reason:'当前文字支持内部使用',
+    }));
+    const result={activity:{status:'active',evidence:['给内部同事做一份项目简报']},taskFamilyId:familyId,slots:[],branches,reason:'任务当前发生'};
+    return new Response(JSON.stringify({model:'test-model',choices:[{message:{content:JSON.stringify(result)}}]}),{status:200,headers:{'content-type':'application/json'}});
   };
   const {pre,prompt,call}=harness(t,modelFetch);
   await pre('teach-a',1,'以后编写交付简报，如果面向内部团队，就保留全部技术细节。');
@@ -94,7 +101,9 @@ test('smart mode sends a bounded branch request to the configured model and surf
   assert.equal(requests.length,1);
   assert.equal(requests[0].temperature,0);
   assert.equal(requests[0].messages.length,2);
-  assert.ok(JSON.parse(requests[0].messages[1].content).candidates.length>=1);
+  const payload=JSON.parse(requests[0].messages[1].content);
+  assert.ok(payload.candidates.length>=2);
+  assert.deepEqual(Object.keys(payload).sort(),['candidates','current','families','observed_facts'].sort());
   assert.match(prompt(),/决策模型逐条核对后认为适用/);
   const state=(await call('get-state',{sessionId:'query-ui'})).body.value;
   assert.ok(state.references.some(item=>/保留全部技术细节/u.test(item.preview)));
@@ -152,4 +161,70 @@ test('opening a knowledge-card reference returns its original taught record rath
   assert.equal(response.status,200);
   assert.match(response.body.value.originalText,/周报以后用三个栏目：进展、风险、计划/u);
   assert.doesNotMatch(response.body.value.originalText,/^生成周报/u);
+});
+
+test('normal mode asks one condition question and the next short reply resumes the original task',async t=>{
+  const {pre,prompt,call}=harness(t);
+  await pre('teach-a',1,'以后编写交付简报，如果面向内部团队，就保留全部技术细节。');
+  await pre('teach-b',1,'以后编写交付简报，如果面向外部客户，就只写整体进度。');
+  await pre('query-ui',1,'请编写交付简报');
+  assert.match(prompt(),/项目经验需要确认/);
+  assert.match(prompt(),/面向内部团队/);
+  assert.match(prompt(),/面向外部客户/);
+  assert.doesNotMatch(prompt(),/项目经验线索/);
+
+  await pre('query-ui',2,'面向外部客户');
+  assert.match(prompt(),/项目经验线索/);
+  assert.match(prompt(),/"fact":"面向外部客户"/);
+  assert.doesNotMatch(prompt(),/"fact":"面向内部团队"/);
+  const state=(await call('get-state',{sessionId:'query-ui'})).body.value;
+  assert.ok(state.references.some(item=>/只写整体进度/u.test(item.preview)));
+});
+
+test('smart mode invokes the structured situation model from the start with only the current turn',async t=>{
+  const requests=[];
+  const modelFetch=async(_url,options)=>{
+    const wire=JSON.parse(options.body);requests.push(wire);
+    const payload=JSON.parse(wire.messages[1].content);
+    const familyId=payload.families[0].id;
+    const branches=payload.candidates.filter(item=>item.familyId===familyId).map(item=>({
+      id:item.id,status:'applicable',support:['面向内部团队'],missing:[],reason:'条件明确',
+    }));
+    const result={activity:{status:'active',evidence:['请编写交付简报']},taskFamilyId:familyId,slots:[],branches,reason:'当前请求'};
+    return new Response(JSON.stringify({model:'test-model',choices:[{message:{content:JSON.stringify(result)}}]}),{status:200,headers:{'content-type':'application/json'}});
+  };
+  const {pre,prompt,call}=harness(t,modelFetch);
+  await pre('teach-a',1,'以后编写交付简报，如果面向内部团队，就保留全部技术细节。');
+  assert.equal((await call('set-mode',{sessionId:'query-ui',mode:'smart'})).status,200);
+  await pre('query-ui',1,'请编写交付简报，面向内部团队。');
+  assert.equal(requests.length,1);
+  const payload=JSON.parse(requests[0].messages[1].content);
+  assert.equal(payload.current,'请编写交付简报，面向内部团队。');
+  assert.equal('history' in payload,false);
+  assert.match(prompt(),/决策模型逐条核对后认为适用/);
+});
+
+test('a failed configured decision model leaves only an unverified local hint, not a silent local apply',async t=>{
+  const {pre,prompt,call}=harness(t,async()=>new Response(null,{status:401}));
+  await pre('teach-a',1,'以后编写交付简报，如果面向内部团队，就保留全部技术细节。');
+  assert.equal((await call('set-mode',{sessionId:'query-ui',mode:'smart'})).status,200);
+  await pre('query-ui',1,'请编写交付简报，面向内部团队。');
+  assert.match(prompt(),/决策模型未完成核验/);
+  assert.doesNotMatch(prompt(),/决策模型逐条核对后认为适用/);
+  const state=(await call('get-state',{sessionId:'query-ui'})).body.value;
+  assert.equal(state.smart.status,'remote_failed');
+});
+
+test('irrelevant UI feedback removes the experience from the next core recall instead of only changing a badge',async t=>{
+  const {pre,prompt,call}=harness(t);
+  await pre('teach-a',1,'以后编写交付简报，如果面向内部团队，就保留全部技术细节。');
+  await pre('query-ui',1,'请编写交付简报，面向内部团队。');
+  const state=(await call('get-state',{sessionId:'query-ui'})).body.value;
+  assert.equal(state.references.length,1);
+  const id=state.references[0].id;
+  const response=await call('feedback',{sessionId:'query-ui',referenceId:id,feedback:'irrelevant'});
+  assert.equal(response.status,200);
+  await pre('query-ui',2,'请编写交付简报，面向内部团队。');
+  assert.doesNotMatch(prompt(),/项目经验线索/);
+  assert.equal((await call('get-state',{sessionId:'query-ui'})).body.value.references.length,0);
 });

@@ -7,7 +7,7 @@ const factSyntax=/^(?:[\p{L}0-9_-]{1,16}=[\p{L}0-9_-]{1,24}|(?:面向|发给|针
 export function exampleFacts(query,facts,basis){
   const observed=[...query.split(/[，,。；;！!？?、\n]/u),...facts].map(value=>value.trim())
     .filter(value=>factSyntax.test(value)&&!sensitive(value)&&!/^(?:上期|上次|昨天|以前|曾经|假如|如果|例如|原以为)/u.test(value));
-  const conditions=(basis??[]).map(term=>term.observed==='true'?term.fact:`不是${term.fact}`);
+  const conditions=(basis??[]).map(term=>term.observed==='true'||term.observed==='matched'?term.fact:`不是${term.fact}`);
   return [...new Set([...conditions,...observed])].slice(0,12).sort();
 }
 export function recordExample(store,project,entry,facts){

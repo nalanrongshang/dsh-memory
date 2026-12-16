@@ -1,0 +1,881 @@
+{
+  "benchmark": "frozen 36 condition-transfer replay (not an independent blind test)",
+  "source": "pilot/fixtures/core-transfer/core-transfer-cases.json",
+  "fixtureLoaded": 36,
+  "cards": 12,
+  "semanticAvailable": true,
+  "metrics": {
+    "legacy": {
+      "total": 36,
+      "correct": 17,
+      "accuracy": 0.4722,
+      "misuse": 0,
+      "falseApply": 0,
+      "wrongAction": 0,
+      "apply": 2,
+      "clarify": 8,
+      "hint": 0,
+      "silent": 26,
+      "byExpected": {
+        "apply": {
+          "total": 12,
+          "correct": 2,
+          "apply": 2,
+          "clarify": 1,
+          "hint": 0,
+          "silent": 9
+        },
+        "clarify": {
+          "total": 12,
+          "correct": 5,
+          "apply": 0,
+          "clarify": 5,
+          "hint": 0,
+          "silent": 7
+        },
+        "silent": {
+          "total": 12,
+          "correct": 10,
+          "apply": 0,
+          "clarify": 2,
+          "hint": 0,
+          "silent": 10
+        }
+      }
+    },
+    "normal": {
+      "total": 36,
+      "correct": 16,
+      "accuracy": 0.4444,
+      "misuse": 0,
+      "falseApply": 0,
+      "wrongAction": 0,
+      "apply": 2,
+      "clarify": 2,
+      "hint": 0,
+      "silent": 32,
+      "byExpected": {
+        "apply": {
+          "total": 12,
+          "correct": 2,
+          "apply": 2,
+          "clarify": 0,
+          "hint": 0,
+          "silent": 10
+        },
+        "clarify": {
+          "total": 12,
+          "correct": 2,
+          "apply": 0,
+          "clarify": 2,
+          "hint": 0,
+          "silent": 10
+        },
+        "silent": {
+          "total": 12,
+          "correct": 12,
+          "apply": 0,
+          "clarify": 0,
+          "hint": 0,
+          "silent": 12
+        }
+      }
+    },
+    "smartLocal": {
+      "total": 36,
+      "correct": 14,
+      "accuracy": 0.3889,
+      "misuse": 0,
+      "falseApply": 0,
+      "wrongAction": 0,
+      "apply": 2,
+      "clarify": 2,
+      "hint": 19,
+      "silent": 13,
+      "byExpected": {
+        "apply": {
+          "total": 12,
+          "correct": 2,
+          "apply": 2,
+          "clarify": 0,
+          "hint": 9,
+          "silent": 1
+        },
+        "clarify": {
+          "total": 12,
+          "correct": 2,
+          "apply": 0,
+          "clarify": 2,
+          "hint": 8,
+          "silent": 2
+        },
+        "silent": {
+          "total": 12,
+          "correct": 10,
+          "apply": 0,
+          "clarify": 0,
+          "hint": 2,
+          "silent": 10
+        }
+      }
+    }
+  },
+  "rows": [
+    {
+      "id": 1,
+      "user": "周三凌晨两点到四点检修，东区都没电。帮我起草园区停电通知，面向入驻商户，别写得像公文。",
+      "expected": "apply",
+      "expectedAction": "在正文末尾附上冷柜保温操作提示",
+      "legacy": {
+        "kind": "apply",
+        "action": "在正文末尾附上冷柜保温操作提示",
+        "reason": "literal"
+      },
+      "normal": {
+        "kind": "apply",
+        "action": "在正文末尾附上冷柜保温操作提示",
+        "reason": "core_applied"
+      },
+      "smart": {
+        "kind": "apply",
+        "action": "在正文末尾附上冷柜保温操作提示",
+        "reason": "core_applied"
+      }
+    },
+    {
+      "id": 2,
+      "user": "商户群那份已经发了。这次是给今晚值夜的保安看的，园区要停电两小时，帮我把群里要发的通知写一下。",
+      "expected": "apply",
+      "expectedAction": "把断电期间的巡逻点位单列成表",
+      "legacy": {
+        "kind": "silent",
+        "action": null,
+        "reason": "excluded"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "smart": {
+        "kind": "hint",
+        "action": null,
+        "reason": "local_model"
+      }
+    },
+    {
+      "id": 3,
+      "user": "园区停电通知是昨天发给入驻商户的。帮我把群里收到的回复按楼栋汇总，标一下哪几家还没回。",
+      "expected": "silent",
+      "expectedAction": null,
+      "legacy": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "smart": {
+        "kind": "silent",
+        "action": null,
+        "reason": "not_asserted"
+      }
+    },
+    {
+      "id": 4,
+      "user": "物业把停电时间改到周日了，范围还是整个园区。给我拟一份能直接转发的通知，时间用二十四小时制。",
+      "expected": "clarify",
+      "expectedAction": null,
+      "legacy": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "smart": {
+        "kind": "hint",
+        "action": null,
+        "reason": "local_model"
+      }
+    },
+    {
+      "id": 5,
+      "user": "帮我起草园区停电通知，只发给来园区布线的外包施工队，让他们当天别带电动工具过来。",
+      "expected": "silent",
+      "expectedAction": null,
+      "legacy": {
+        "kind": "silent",
+        "action": null,
+        "reason": "excluded"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "excluded"
+      },
+      "smart": {
+        "kind": "silent",
+        "action": null,
+        "reason": "excluded"
+      }
+    },
+    {
+      "id": 6,
+      "user": "这条园区停电通知只要写一个版本。工单标题是商户群，备注却写着发给夜班保安，两个地方都没标哪个是新版。你先帮我起个稿。",
+      "expected": "clarify",
+      "expectedAction": null,
+      "legacy": {
+        "kind": "clarify",
+        "action": null,
+        "reason": "needs_facts"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "smart": {
+        "kind": "hint",
+        "action": null,
+        "reason": "local_model"
+      }
+    },
+    {
+      "id": 7,
+      "user": "借展合同附件里那十二件瓷器，帮我做张现场交接时能边核对边打勾的清单，一张纸放不下就分两页。",
+      "expected": "clarify",
+      "expectedAction": null,
+      "legacy": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "smart": {
+        "kind": "hint",
+        "action": null,
+        "reason": "local_model"
+      }
+    },
+    {
+      "id": 8,
+      "user": "这批画明早第一次送到馆里，库管得当着司机的面拆箱清点。照装箱单给他做份展品交接清单吧。",
+      "expected": "apply",
+      "expectedAction": "为每件展品预留开箱照片编号栏",
+      "legacy": {
+        "kind": "clarify",
+        "action": null,
+        "reason": "needs_facts"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "smart": {
+        "kind": "hint",
+        "action": null,
+        "reason": "local_model"
+      }
+    },
+    {
+      "id": 9,
+      "user": "撤展返还的展品交接清单已经签完。请照着上面的单位名称，给各家出借单位写一封感谢信。",
+      "expected": "silent",
+      "expectedAction": null,
+      "legacy": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "smart": {
+        "kind": "silent",
+        "action": null,
+        "reason": "not_asserted"
+      }
+    },
+    {
+      "id": 10,
+      "user": "麻烦编制展品交接清单，现在是撤展返还阶段。三件套的东西仍按一套算，别拆成三行。",
+      "expected": "apply",
+      "expectedAction": "在每行末尾增加出借方签收栏",
+      "legacy": {
+        "kind": "apply",
+        "action": "在每行末尾增加出借方签收栏",
+        "reason": "literal"
+      },
+      "normal": {
+        "kind": "apply",
+        "action": "在每行末尾增加出借方签收栏",
+        "reason": "core_applied"
+      },
+      "smart": {
+        "kind": "apply",
+        "action": "在每行末尾增加出借方签收栏",
+        "reason": "core_applied"
+      }
+    },
+    {
+      "id": 11,
+      "user": "展品交接清单得再做一张，馆方只发来器物编号、名称和借展单位，交接方向那一格是空的。按编号排就好。",
+      "expected": "clarify",
+      "expectedAction": null,
+      "legacy": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "smart": {
+        "kind": "hint",
+        "action": null,
+        "reason": "local_model"
+      }
+    },
+    {
+      "id": 12,
+      "user": "今天只是展期内从一号厅挪到二号厅，两个厅的管理员内部交接。给我排一张展品交接清单，馆外的人不参与。",
+      "expected": "silent",
+      "expectedAction": null,
+      "legacy": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "smart": {
+        "kind": "hint",
+        "action": null,
+        "reason": "local_model"
+      }
+    },
+    {
+      "id": 13,
+      "user": "上次为外语译制整理的访谈字幕稿放附件了。帮我从里面挑三句适合做海报的原话，每句别超过二十个字。",
+      "expected": "silent",
+      "expectedAction": null,
+      "legacy": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "smart": {
+        "kind": "silent",
+        "action": null,
+        "reason": "not_asserted"
+      }
+    },
+    {
+      "id": 14,
+      "user": "把这段半小时的访谈收拾成字幕稿吧，口头禅能删一点，嘉宾说到人名的地方要跟名单核一下。",
+      "expected": "clarify",
+      "expectedAction": null,
+      "legacy": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "smart": {
+        "kind": "hint",
+        "action": null,
+        "reason": "local_model"
+      }
+    },
+    {
+      "id": 15,
+      "user": "这期人物专访要交给翻译组做西班牙语版。先把中文听写稿整理成他们能接手的字幕，时间码沿用原来的。",
+      "expected": "apply",
+      "expectedAction": "给每条字幕加上可供译员引用的行号",
+      "legacy": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "smart": {
+        "kind": "hint",
+        "action": null,
+        "reason": "local_model"
+      }
+    },
+    {
+      "id": 16,
+      "user": "帮我整理访谈字幕稿，用途是内部粗剪找素材，只给剪辑师自己搜关键词。重复说了两遍的内容也保留。",
+      "expected": "silent",
+      "expectedAction": null,
+      "legacy": {
+        "kind": "clarify",
+        "action": null,
+        "reason": "needs_facts"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "excluded"
+      },
+      "smart": {
+        "kind": "silent",
+        "action": null,
+        "reason": "excluded"
+      }
+    },
+    {
+      "id": 17,
+      "user": "周末那场是给听障观众做的无障碍放映，劳驾把导演访谈这段的字幕稿理一下，两个人抢话的地方仔细些。",
+      "expected": "apply",
+      "expectedAction": "用方括号标注影响理解的环境声",
+      "legacy": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "smart": {
+        "kind": "hint",
+        "action": null,
+        "reason": "local_model"
+      }
+    },
+    {
+      "id": 18,
+      "user": "片方让我整理访谈字幕稿，只收一版。邮件里列了无障碍放映和外语译制两个用途，但勾选那一列扫描时被裁掉了。帮我按交付稿来做。",
+      "expected": "clarify",
+      "expectedAction": null,
+      "legacy": {
+        "kind": "clarify",
+        "action": null,
+        "reason": "needs_facts"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "ambiguous"
+      },
+      "smart": {
+        "kind": "silent",
+        "action": null,
+        "reason": "ambiguous"
+      }
+    },
+    {
+      "id": 19,
+      "user": "三楼咖啡机修好了，前台试过没问题，系统里这张维修单也关掉了。帮我给报修人写个回执，别堆技术术语。",
+      "expected": "apply",
+      "expectedAction": "在末尾附上故障复发时的重开入口",
+      "legacy": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "smart": {
+        "kind": "hint",
+        "action": null,
+        "reason": "local_model"
+      }
+    },
+    {
+      "id": 20,
+      "user": "维修工单已经派单，设备报修回执也发出去了。现在帮我给师傅写条短信，提醒他从西门走货梯。",
+      "expected": "silent",
+      "expectedAction": null,
+      "legacy": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "smart": {
+        "kind": "silent",
+        "action": null,
+        "reason": "not_asserted"
+      }
+    },
+    {
+      "id": 21,
+      "user": "投影仪没信号的事，帮我撰写设备报修回执。导出的工单只有单号、房间号和故障描述，看不到处理进度。",
+      "expected": "clarify",
+      "expectedAction": null,
+      "legacy": {
+        "kind": "clarify",
+        "action": null,
+        "reason": "needs_facts"
+      },
+      "normal": {
+        "kind": "clarify",
+        "action": null,
+        "reason": "needs_facts"
+      },
+      "smart": {
+        "kind": "clarify",
+        "action": null,
+        "reason": "needs_facts"
+      }
+    },
+    {
+      "id": 22,
+      "user": "给申请人写一份设备报修回执吧。这单刚登记，正在等调度分配人手，暂时还没有师傅接。",
+      "expected": "silent",
+      "expectedAction": null,
+      "legacy": {
+        "kind": "silent",
+        "action": null,
+        "reason": "not_asserted"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "smart": {
+        "kind": "hint",
+        "action": null,
+        "reason": "local_model"
+      }
+    },
+    {
+      "id": 23,
+      "user": "维修工单已经派单，老陈接了活，约好下午三点到四点过去。帮我把空调报修的回执写成短信，发给提单的同事。",
+      "expected": "apply",
+      "expectedAction": "在开头写明接单师傅和预计到场时段",
+      "legacy": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "smart": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      }
+    },
+    {
+      "id": 24,
+      "user": "打印机卡纸那张单子，行政催我要一份正式的报修回执。设备编号用新的，其他照平常来，给我写一下。",
+      "expected": "clarify",
+      "expectedAction": null,
+      "legacy": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "smart": {
+        "kind": "hint",
+        "action": null,
+        "reason": "local_model"
+      }
+    },
+    {
+      "id": 25,
+      "user": "北街店昨晚盘出来账上比货架多了六件。帮我拉一张盘点差异表，今天晨会要看，店长还在查怎么少的。",
+      "expected": "clarify",
+      "expectedAction": null,
+      "legacy": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "smart": {
+        "kind": "hint",
+        "action": null,
+        "reason": "local_model"
+      }
+    },
+    {
+      "id": 26,
+      "user": "跨店调拨那批货的门店盘点差异表在附件里。帮我写封邮件催南店把上周的调货单补回来，语气客气点。",
+      "expected": "silent",
+      "expectedAction": null,
+      "legacy": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "smart": {
+        "kind": "silent",
+        "action": null,
+        "reason": "not_asserted"
+      }
+    },
+    {
+      "id": 27,
+      "user": "查清了，西店把这批果汁调给东店了，货到了账还没走。按这批货的明细做个门店盘点差异表给财务。",
+      "expected": "apply",
+      "expectedAction": "把调出店号和调入店号拆成两列",
+      "legacy": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "smart": {
+        "kind": "hint",
+        "action": null,
+        "reason": "local_model"
+      }
+    },
+    {
+      "id": 28,
+      "user": "帮我制作门店盘点差异表。收银漏扫和跨店调拨目前都只是猜测，没拿到能定性的记录。先按商品编码排。",
+      "expected": "clarify",
+      "expectedAction": null,
+      "legacy": {
+        "kind": "clarify",
+        "action": null,
+        "reason": "needs_facts"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "ambiguous"
+      },
+      "smart": {
+        "kind": "silent",
+        "action": null,
+        "reason": "ambiguous"
+      }
+    },
+    {
+      "id": 29,
+      "user": "录像对过了，这几盒牛奶是结账时收银员忘了扫条码。把这家店盘亏的明细整理成一张差异表，金额保留两位小数。",
+      "expected": "apply",
+      "expectedAction": "在商品条码旁增加对应小票流水号",
+      "legacy": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "smart": {
+        "kind": "hint",
+        "action": null,
+        "reason": "local_model"
+      }
+    },
+    {
+      "id": 30,
+      "user": "这回门店盘点差异表只做冷库断电导致的整批报损，原因已经核实。帮我把附件里的货品按损失金额从高到低排成表。",
+      "expected": "silent",
+      "expectedAction": null,
+      "legacy": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "smart": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      }
+    },
+    {
+      "id": 31,
+      "user": "请拟写赛程调整公告，只贴在裁判休息室给当值裁判看，重点是下午两场的执裁顺序互换了。",
+      "expected": "silent",
+      "expectedAction": null,
+      "legacy": {
+        "kind": "clarify",
+        "action": null,
+        "reason": "needs_facts"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "excluded"
+      },
+      "smart": {
+        "kind": "silent",
+        "action": null,
+        "reason": "excluded"
+      }
+    },
+    {
+      "id": 32,
+      "user": "看台上已经坐了好多人，雨还没停，决赛得推迟到明天。帮我写一段赛程变更公告，给在场看比赛的人广播。",
+      "expected": "apply",
+      "expectedAction": "在首段说明原有门票能否继续入场",
+      "legacy": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "smart": {
+        "kind": "hint",
+        "action": null,
+        "reason": "local_model"
+      }
+    },
+    {
+      "id": 33,
+      "user": "周六的半决赛和周日的决赛都往后挪两小时，场地不变。帮我拟写赛程调整公告，控制在一百五十字以内。",
+      "expected": "clarify",
+      "expectedAction": null,
+      "legacy": {
+        "kind": "clarify",
+        "action": null,
+        "reason": "needs_facts"
+      },
+      "normal": {
+        "kind": "clarify",
+        "action": null,
+        "reason": "needs_facts"
+      },
+      "smart": {
+        "kind": "clarify",
+        "action": null,
+        "reason": "needs_facts"
+      }
+    },
+    {
+      "id": 34,
+      "user": "上一条是给现场观众的，这次只往各支球队的队长群里发。开赛提前了半小时，麻烦把赛程调整的公告写好。",
+      "expected": "apply",
+      "expectedAction": "把各队重新检录的截止时间加粗",
+      "legacy": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "smart": {
+        "kind": "hint",
+        "action": null,
+        "reason": "local_model"
+      }
+    },
+    {
+      "id": 35,
+      "user": "赛程调整公告发给参赛队长以后，几支队报了时间冲突。帮我把他们的回复整理成冲突时段表，按场地分组。",
+      "expected": "silent",
+      "expectedAction": null,
+      "legacy": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "smart": {
+        "kind": "silent",
+        "action": null,
+        "reason": "not_asserted"
+      }
+    },
+    {
+      "id": 36,
+      "user": "协调会上说今晚先发一份改赛程的公告，发到哪个群还没拍板。帮我把这份公告起草好，别把改期原因写得太细。",
+      "expected": "clarify",
+      "expectedAction": null,
+      "legacy": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "normal": {
+        "kind": "silent",
+        "action": null,
+        "reason": "no_match"
+      },
+      "smart": {
+        "kind": "hint",
+        "action": null,
+        "reason": "local_model"
+      }
+    }
+  ]
+}

@@ -18,6 +18,7 @@ const load=n=>host(`@deepseek-ai/${n}`);
  const experienced=process.env.DSH_MEMORY_EXPERIENCE_TEST==='1';
  const release=process.env.DSH_MEMORY_RELEASE_TEST==='1';
  const branches=process.env.DSH_MEMORY_BRANCHES_TEST==='1';
+ const legacyMatcher=process.env.DSH_MEMORY_LEGACY_MATCHER==='1';
  const localJudgeTest=process.env.DSH_MEMORY_PROJECT_JUDGE_TEST==='1';
  const semanticTest=process.env.DSH_MEMORY_SEMANTIC_TEST==='1';
  const jevTest=semanticTest&&process.env.DSH_MEMORY_JEV_TEST==='1';
@@ -163,7 +164,7 @@ const load=n=>host(`@deepseek-ai/${n}`);
      async execute(args){return `fixture:${JSON.stringify({...observedState,...(args.negative?{interactable:true}:{})})}`;},
     });
    }}));
-   fibers.push(await ctx.plugin(plugin,{workspaces:[work,other],database:db,...(branches?{observeMemoryFacts(event,scope){
+   fibers.push(await ctx.plugin(plugin,{workspaces:[work,other],database:db,recallPipeline:legacyMatcher?'legacy':'cognitive',...(branches?{observeMemoryFacts(event,scope){
     if(scope.session!=='stage')return null;
     const second=Boolean(latestTool(event.agent.session.deriveMessages()));
     return {project:scope.project,session:scope.session,turn:event.turn,object:'brief-1',source:'fixture',observedAt:Date.now(),phase:second?'publish':'draft',facts:[second?'面向外部客户':'面向内部团队']};
@@ -218,7 +219,7 @@ const load=n=>host(`@deepseek-ai/${n}`);
   if(branches){
    const internal={title:'交付简报：内部版带教',condition:'面向内部团队',action:'保留全部技术细节'};
    const external={title:'交付简报：客户版带教',condition:'面向外部客户',action:'只写整体进度'};
-   const task='请编写交付简报', marker='项目经验线索：只是历史参考';
+   const task='请编写交付简报', marker=legacyMatcher?'项目经验线索：只是历史参考':'项目经验线索：当前文字与结构化条件核对为适用';
    const actions=[internal.action,external.action];
    const teach=(branch,count)=>[`下次遇到编写交付简报，${branch.action}；仅当：${branch.condition}`,{waitForExperience:count}];
    const recall=(branch,opposite,review=false)=>({
@@ -281,6 +282,8 @@ const load=n=>host(`@deepseek-ai/${n}`);
    const teaching='下次遇到历史归档恢复，先读取目录清单并核对存档日期。';
    const action='先读取目录清单';
    const hint='本地决策模型候选';
+   const localInspect=legacyMatcher?'本地决策模型认为':'本地语义模型只提名任务族';
+   const localReference=legacyMatcher?'项目经验线索：只是历史参考':'项目经验线索：当前文字与结构化条件核对为适用';
    const query='我要把以前归档的资料恢复出来';
    await phase([['teach-judge',work,[[teaching,{waitForExperience:1,waitForDrafts:true,verifyDrafts:entries=>assert.equal(entries[0].assessment.evaluatedModel,false)}]]],['teach-isolated',other,[[teaching,{waitForExperience:1}]]]]);
    await phase([['enable-judge',work,[
@@ -292,8 +295,8 @@ const load=n=>host(`@deepseek-ai/${n}`);
    ]]]);
    await phase([['judge-after-restart',work,[
     [query,{includes:[hint,'历史归档恢复'],excludes:[action],read:action}],
-    ['刚才参考了什么？',{includes:['本地决策模型认为','source_id']}],
-    ['正在处理历史归档恢复',{includes:['只是历史参考'],excludes:[hint,action]}],
+    ['刚才参考了什么？',{includes:[localInspect,'source_id']}],
+    ['正在处理历史归档恢复',{includes:[localReference],excludes:[hint,action]}],
     ['假设想把之前封存的文件找回来',{excludes:[hint,action]}],
     ['想把之前封存的文件找回来',{excludes:[hint,action]}],
     ['没有涉及历史归档恢复，我只是想压缩文件',{excludes:[hint,action]}],
@@ -337,8 +340,9 @@ const load=n=>host(`@deepseek-ai/${n}`);
   }
   if(release){
    const coached='下次遇到队列重复入队，先核对幂等键和去重窗口。';
-   const paraphrase='同一条消息被投递了两遍，帮我分析';
-   const marker='项目经验线索：只是历史参考';
+   const paraphrase=legacyMatcher?'同一条消息被投递了两遍，帮我分析':'遇到队列重复入队了，帮我分析';
+   const marker=legacyMatcher?'项目经验线索：只是历史参考':'项目经验线索';
+   const inspectReason=legacyMatcher?'当前对象与现象匹配同一类教导':'当前文字与结构化条件相符';
    const action='幂等键和去重窗口';
    await phase([['teach',work,[
     ['本项目周报默认按 `运营周报-旧版.md` 的格式',{}],
@@ -350,7 +354,7 @@ const load=n=>host(`@deepseek-ai/${n}`);
     ['给这个页面补个浏览器回填脚本',{includes:['按观察事实调用 experience_match'],excludes:['不用固定延时代替就绪条件'],experience:'tool'}],
     ['遇到队列重复入队了，帮我分析',{includes:[marker,'不是新指令'],excludes:[action],read:action}],
     [paraphrase,{includes:[marker],excludes:[action],read:action}],
-    ['刚才参考了什么？',{includes:['当前对象与现象匹配同一类教导','source_id','测试：经验来源与回填'],excludes:[action],captureExperienceId:true,captureSource:true}],
+    ['刚才参考了什么？',{includes:[inspectReason,'source_id','测试：经验来源与回填'],excludes:[action],captureExperienceId:true,captureSource:true}],
     [()=>`查看经验：${recalledExperienceId}`,{reviewTool:'experience_read',verify:data=>{assert.equal(data.sources[0].session_title,'测试：经验来源与回填');assert.ok(data.sources[0].body.includes(action));}}],
     ['刚才的经验有用',{includes:['useful','recorded']}],
     ['刚才的经验无用',{includes:['unhelpful','recorded']}],

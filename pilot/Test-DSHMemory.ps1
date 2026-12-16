@@ -1,4 +1,4 @@
-param([switch]$Installed, [switch]$LocalJudge, [switch]$Branches)
+param([switch]$Installed, [switch]$LocalJudge, [switch]$Branches, [switch]$Legacy)
 
 $ErrorActionPreference = 'Stop'
 if ($Branches -and $LocalJudge) { throw 'Run -Branches and -LocalJudge separately.' }
@@ -10,6 +10,7 @@ $settings = @{
   ELECTRON_RUN_AS_NODE = '1'
   DSH_MEMORY_RELEASE_TEST = '1'
   DSH_MEMORY_BRANCHES_TEST = $(if ($Branches) { '1' } else { '0' })
+  DSH_MEMORY_LEGACY_MATCHER = $(if ($Legacy) { '1' } else { '0' })
   DSH_MEMORY_INSTALLED = $(if ($Installed) { '1' } else { '0' })
   DSH_EXPERIENCE_CYCLE = '1'
   DSH_SEMANTIC_RECALL = '0'
