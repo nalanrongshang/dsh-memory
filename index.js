@@ -361,7 +361,7 @@ export function apply(ctx,config={}){
     const verified=state.smartDecision;
     if(verified&&verified.catalog===snapshot(cards)){
       const selected=verified.id?cards.find(item=>item.id===verified.id&&!muted.has(item.id)&&!item.blocked&&!item.paused&&!item.legacyPaused):null;
-      if(verified.id&&selected)decision={reason:'model_verified',match:selected,basis:(verified.support?.length?verified.support:selected.guards?.required??[]).map(fact=>({fact,observed:'true'}))};
+      if(verified.id&&selected)decision={reason:'model_verified',match:selected,basis:(selected.guards?.required??[]).map(fact=>({fact,observed:'model_checked'}))};
       else if(decision.match)decision={reason:'excluded',match:null,basis:[]};
       else if(verified.status==='unknown'&&decision.question)decision={...decision,reason:'needs_facts'};
       else if(verified.status==='unknown')decision={reason:'needs_facts',match:null,basis:[]};
