@@ -1,0 +1,30 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: ['22.16.0']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Run isolated unit tests
+        run: npm test
+      - name: Validate browser client syntax
+        if: runner.os == 'Windows'
+        run: node --check ui-client.js
+      - name: Check release manifest
+        if: runner.os == 'Windows'
+        run: npm pack --dry-run

@@ -1,0 +1,50 @@
+{
+  "name": "dsh-memory",
+  "version": "0.9.0-beta.1",
+  "license": "MIT",
+  "type": "module",
+  "description": "Evidence-grounded, cross-session project memory for DeepSeek Harness agents",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nalanrongshang/dsh-memory.git"
+  },
+  "homepage": "https://github.com/nalanrongshang/dsh-memory#readme",
+  "bugs": {
+    "url": "https://github.com/nalanrongshang/dsh-memory/issues"
+  },
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./ui-client.js"
+  },
+  "files": [
+    "*.js",
+    "docs",
+    "pilot",
+    "scripts",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "SECURITY.md",
+    "CONTRIBUTING.md",
+    "cordis.patch.yml"
+  ],
+  "scripts": {
+    "test": "node --test pilot/*.test.js pilot/*.test.cjs"
+  },
+  "engines": {
+    "node": ">=22.16.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  }
+}
