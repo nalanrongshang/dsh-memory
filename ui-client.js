@@ -15,7 +15,7 @@
       ];
       const FEEDBACK = [
         { id: 'useful', label: '有用', title: '这条经验对当前任务有帮助', tone: 'success' },
-        { id: 'irrelevant', label: '不相关', title: '仅本轮不参考这条经验', tone: 'muted' },
+        { id: 'irrelevant', label: '不相关', title: '仅本会话不参考这条经验', tone: 'muted' },
         { id: 'unhelpful', label: '无用', title: '这条经验不适合当前任务', tone: 'muted' },
         { id: 'deprecated', label: '已弃用', title: '标记为已弃用，并停用这条经验的自动参考', tone: 'warn' },
       ];
@@ -145,7 +145,9 @@
           display: 'flex',
           flexDirection: 'column',
           gap: '6px',
-          width: 'min(620px, calc(100vw - 72px))',
+          width: 'min(620px, 100%)',
+          maxWidth: '100%',
+          minWidth: 0,
           maxHeight: 'min(48vh, 420px)',
           overflowY: 'auto',
           boxSizing: 'border-box',
@@ -173,6 +175,7 @@
           display: 'flex',
           flexDirection: 'column',
           gap: '4px',
+          minWidth: 0,
           padding: '7px 8px',
           border: `1px solid ${T.borderSubtle}`,
           borderRadius: 'var(--dsw-radius-md)',
@@ -347,6 +350,19 @@
           return () => { controller?.abort(); };
         }, [sessionId, fetchState]);
 
+        // While the panel is open, follow new turns without making the user
+        // click refresh. The host ledger resets at the start of each turn, so a
+        // stale snapshot must never keep presenting itself as the current one.
+        React.useEffect(() => {
+          if (!open || !sessionId) return undefined;
+          if (typeof globalThis.setInterval !== 'function') return undefined;
+          const timer = globalThis.setInterval(() => {
+            if (globalThis.document?.hidden) return;
+            fetchState({ quiet: true }).catch(() => {});
+          }, 1500);
+          return () => globalThis.clearInterval?.(timer);
+        }, [open, sessionId, fetchState]);
+
         const switchMode = React.useCallback(async mode => {
           if (!sessionId || switching || !state || state.mode === mode) return;
           if (mode === 'smart' && state.smart?.available === false) return;
@@ -517,12 +533,23 @@
           );
         }
 
+        if (state.project?.id === 'unavailable') {
+          return h('div', { style: S.root, 'data-dsh-memory': 'unavailable', role: 'status' },
+            h('div', { style: S.row },
+              h('span', { style: S.hint, title: state.smart?.reason || '当前会话没有工作目录' }, '记忆：当前会话未绑定工作目录，未启用'),
+            ),
+          );
+        }
+
         const smart = state.smart || {};
         const references = Array.isArray(state.references) ? state.references : [];
         const smartUnavailable = state.mode === 'smart' && smart.available === false;
+        const smartUnverified = state.mode === 'smart' && smart.available !== false && smart.reason && !['ready', 'local_ready', 'remote_ready'].includes(smart.status);
         const currentModeLabel = state.mode === 'smart' ? '智能模式' : '普通模式';
         const modeHint = smartUnavailable
           ? `智能模型不可用${smart.reason ? `：${smart.reason}` : ''}`
+          : smartUnverified
+            ? smart.reason
           : smart.available === false && smart.reason
             ? `智能模式不可用：${smart.reason}`
             : '';
@@ -547,7 +574,7 @@
                   },
                   disabled,
                   'aria-pressed': active,
-                  title: unavailable ? (smart.reason || '智能模型不可用') : `切换到${mode.label}`,
+                  title: unavailable ? (smart.reason || '智能模型不可用') : mode.id === 'smart' && smart.reason ? smart.reason : `切换到${mode.label}`,
                   onClick: () => { switchMode(mode.id).catch(() => {}); },
                 }, switching === mode.id ? `${mode.label}…` : mode.label);
               }),
@@ -682,6 +709,7 @@
                 );
               })),
           ) : null,
+          state.truncated ? h('div', { style: S.meta }, `列表较长，仅显示最近的 ${references.length} 条。`) : null,
         );
       }
 

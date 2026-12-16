@@ -6,7 +6,7 @@ import test from 'node:test';
 import {apply} from '../index.js';
 import {MEMORY_UI_PATH} from '../ui-service.js';
 
-function harness(t,modelFetch=null) {
+function harness(t,modelFetch=null,configOverrides={}) {
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'dsh-memory-ui-'));
   const originalFetch=globalThis.fetch;if(modelFetch)globalThis.fetch=modelFetch;
   const handlers=new Map(),promptContexts=[],tools=new Map(),disposers=[];let route=null;
@@ -22,7 +22,7 @@ function harness(t,modelFetch=null) {
     inject(_names,setup){setup({sessions:{get:id=>sessions.get(id)},connection:{fetch:{register(entry){route=entry;return ()=>{route=null;};}}},effect(create){const dispose=create();if(typeof dispose==='function')disposers.push(dispose);}});},
   };
   apply(ctx,{database:path.join(root,'memory.sqlite'),semanticRecall:false,experienceCycle:true,
-    decisionBaseUrl:'https://example.test/v1',decisionDecisionKey:'',decisionApiKey:'fake-testing-credential',decisionModel:'test-model'});
+    decisionBaseUrl:'https://example.test/v1',decisionApiKey:'fake-testing-credential',decisionModel:'test-model',...configOverrides});
   t.after(()=>{if(modelFetch)globalThis.fetch=originalFetch;for(const dispose of disposers.reverse())try{dispose();}catch{}fs.rmSync(root,{recursive:true,force:true,maxRetries:3,retryDelay:50});});
   const pre=async(id,turn,text)=>{const agent={session:sessions.get(id)};await handlers.get('agent/pre-step')({agent,turn,messages:[{role:'user',source:{kind:'user'},content:text}]},async()=>{});};
   const prompt=()=>promptContexts.map(entry=>entry.text({agent:{session:sessions.get('query-ui')}})).join('\n');
@@ -98,4 +98,58 @@ test('smart mode sends a bounded branch request to the configured model and surf
   assert.match(prompt(),/决策模型逐条核对后认为适用/);
   const state=(await call('get-state',{sessionId:'query-ui'})).body.value;
   assert.ok(state.references.some(item=>/保留全部技术细节/u.test(item.preview)));
+});
+
+test('changing an experience feedback from irrelevant or deprecated restores recall instead of only changing the badge',async t=>{
+  const {pre,prompt,call}=harness(t);
+  await pre('teach-a',1,'以后编写交付简报，如果面向内部团队，就保留全部技术细节。');
+  await pre('query-ui',1,'请编写交付简报，面向内部团队。');
+  let state=(await call('get-state',{sessionId:'query-ui'})).body.value;
+  const id=state.references[0].id;
+  let response=await call('feedback',{sessionId:'query-ui',referenceId:id,feedback:'irrelevant'});
+  assert.equal(response.status,200);assert.equal(response.body.value.feedback,'irrelevant');
+  response=await call('feedback',{sessionId:'query-ui',referenceId:id,feedback:'useful'});
+  assert.equal(response.status,200);assert.match(response.body.value.notice,/已解除/);
+  await pre('query-ui',2,'请编写交付简报，面向内部团队。');
+  assert.match(prompt(),/项目经验线索/);
+  state=(await call('get-state',{sessionId:'query-ui'})).body.value;
+  response=await call('feedback',{sessionId:'query-ui',referenceId:state.references[0].id,feedback:'deprecated'});
+  assert.equal(response.status,200);
+  response=await call('feedback',{sessionId:'query-ui',referenceId:state.references[0].id,feedback:'useful'});
+  assert.equal(response.status,200);assert.match(response.body.value.notice,/已解除/);
+  await pre('query-ui',3,'请编写交付简报，面向内部团队。');
+  assert.match(prompt(),/项目经验线索/);
+});
+
+test('a remote model authentication failure changes the visible health instead of still claiming verified smart recall',async t=>{
+  const {pre,prompt,call}=harness(t,async()=>new Response(null,{status:401}));
+  await pre('teach-a',1,'以后编写交付简报，如果面向内部团队，就保留全部技术细节。');
+  let response=await call('set-mode',{sessionId:'query-ui',mode:'smart'});
+  assert.equal(response.status,200);assert.equal(response.body.value.smart.status,'remote_unverified');
+  await pre('query-ui',1,'给内部同事做一份项目简报，技术实现细节都要保留，不需要对外。');
+  assert.doesNotMatch(prompt(),/决策模型逐条核对后认为适用/);
+  const state=(await call('get-state',{sessionId:'query-ui'})).body.value;
+  assert.equal(state.mode,'smart');assert.equal(state.smart.status,'remote_failed');assert.match(state.smart.reason,/鉴权/u);
+});
+
+test('smart mode refuses to enable when neither a decision provider nor local semantic files are available',async t=>{
+  const {pre,call}=harness(t,null,{decisionBaseUrl:'',decisionApiKey:'',decisionModel:'',semanticRoot:path.join(os.tmpdir(),`dsh-memory-missing-${process.pid}-${Date.now()}`)});
+  await pre('teach-a',1,'以后编写交付简报，如果面向内部团队，就保留全部技术细节。');
+  const response=await call('set-mode',{sessionId:'query-ui',mode:'smart'});
+  assert.equal(response.status,409);
+  const state=(await call('get-state',{sessionId:'query-ui'})).body.value;
+  assert.equal(state.mode,'normal');assert.equal(state.smart.available,false);
+});
+
+test('opening a knowledge-card reference returns its original taught record rather than the compiled card text',async t=>{
+  const {pre,call}=harness(t);
+  await pre('teach-a',1,'周报以后用三个栏目：进展、风险、计划。');
+  await pre('query-ui',1,'请按以前的格式写一份本周周报。');
+  const state=(await call('get-state',{sessionId:'query-ui'})).body.value;
+  const reference=state.references.find(item=>item.kind==='knowledge');
+  assert.ok(reference,'expected a knowledge-card reference');
+  const response=await call('read-reference',{sessionId:'query-ui',referenceId:reference.id});
+  assert.equal(response.status,200);
+  assert.match(response.body.value.originalText,/周报以后用三个栏目：进展、风险、计划/u);
+  assert.doesNotMatch(response.body.value.originalText,/^生成周报/u);
 });

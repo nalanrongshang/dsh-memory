@@ -77,7 +77,12 @@ export function apply(ctx,config={}){
   const decisionModel=createDecisionProvider(config);
   const smartStatus=()=>{
     const local=experience?engineStatus(localEngine()):'disabled';
-    if(decisionModel)return {available:true,status:'remote_ready',backend:'remote',model:decisionModel.options.model,reason:null};
+    if(decisionModel){
+      const health=decisionModel.health;
+      if(health?.state==='ready')return {available:true,status:'remote_ready',backend:'remote',model:decisionModel.options.model,reason:null};
+      if(health?.state==='failed')return {available:true,status:'remote_failed',backend:'remote',model:decisionModel.options.model,reason:`最近调用失败（${health.reason??'未知错误'}），智能判决未生效，当前仅使用普通规则保底。`};
+      return {available:true,status:'remote_unverified',backend:'remote',model:decisionModel.options.model,reason:'远程决策模型已配置，尚未验证连通性；首次智能判决时确认。'};
+    }
     if(local==='ready')return {available:true,status:'local_ready',backend:'local',model:'local-e5-nli',reason:null};
     return {available:false,status:local,backend:'none',reason:'未配置决策模型，且本机语义模型文件不完整。设置 DSH_MEMORY_DECISION_BASE_URL、DSH_MEMORY_DECISION_MODEL、DSH_MEMORY_DECISION_API_KEY 后重启 DSH。'};
   };
@@ -109,11 +114,19 @@ export function apply(ctx,config={}){
       log.recordFeedback(scopeArg.project,{experienceId:id,version:fresh.version??version??1,feedback:label,contextRef,sourceId,taskRef});
       sql.exec('COMMIT');
     }catch(error){sql.exec('ROLLBACK');throw error;}
+    const wasMuted=muteSet(scopeArg).has(id),wasPaused=Boolean(current.paused||current.legacyPaused);
     if(label==='irrelevant'){
       const ids=muteSet(scopeArg);ids.add(id);rememberBounded(mutedSessions,scopeArg.session,{project:scopeArg.project,ids});
+    }else{
+      const ids=muteSet(scopeArg);if(ids.delete(id))rememberBounded(mutedSessions,scopeArg.session,{project:scopeArg.project,ids});
     }
+    if(label!=='deprecated'){
+      consolidation().setPaused(scopeArg.project,id,false);
+      if(current.familyId&&current.familyId!==id)consolidation().setPaused(scopeArg.project,current.familyId,false);
+    }
+    const restored=label!=='deprecated'&&label!=='irrelevant'&&(wasMuted||wasPaused);
     recallLedger.setFeedback(scopeArg.session,scopeArg.project,id,label);
-    return {recorded:true,id,feedback:label,paused,session_only_skip:label==='irrelevant'};
+    return {recorded:true,id,feedback:label,paused,session_only_skip:label==='irrelevant',restored};
   }
   const decisionOnly=experience&&config.experienceMode==='decision-only';
   const orderPilot=config.orderPilot;
@@ -525,7 +538,8 @@ export function apply(ctx,config={}){
       const knowledge=k&&k.decision!=='no_matching_knowledge'?presentGate(k,s.cwd):undefined;
       const examples=route(user)==='weekly'&&!remove&&!management.test(user)&&k?.decision!=='reference_conflict'&&!knowledge?.active.some(r=>r.file||r.source_missing)?findWeekly(s.cwd):[];
       for(const r of selected)recallLedger.add(s,{id:r.id,kind:r.kind==='knowledge'?'knowledge':'memory',title:r.slot??r.family??'项目记忆',preview:r.body,reason:'keyword',evidenceId:r.id});
-      for(const r of knowledge?.active??[])recallLedger.add(s,{id:r.id,kind:r.kind==='knowledge'?'knowledge':'memory',title:r.slot??r.family??'项目知识',preview:r.body,reason:'knowledge',evidenceId:r.id});
+      for(const r of [...(knowledge?.active??[]),...(knowledge?.candidates??[])])recallLedger.add(s,{id:r.id,kind:'knowledge',title:r.title??r.slot??'项目知识',preview:r.reference??r.rule??r.body,reason:'knowledge',evidenceId:r.memory_id??r.id});
+      for(const example of examples)recallLedger.add(s,{id:`file_${hash(example.file).slice(0,24)}`,kind:'memory',title:example.template?'周报模板候选':'周报范例候选',preview:example.file,reason:'keyword',openable:false,canSource:false});
       if(notice||selected.length||examples.length||knowledge||checkpoint.test(user)||resumeName(user)!==null){
         state.hint=`[DSH 本地记忆]\n${guidance}\n${notice}\n${checkpoint.test(user)?'按用户要求，使用 memory_checkpoint 保存交接，工具成功后再报告。':''}\n${resumeName(user)!==null&&!selected.length?'无唯一可恢复任务；用 memory_list 查看任务名称，不要冒充已经恢复。':''}\n`+
           renderData({selected,knowledge,unverified_weekly_file_candidates:examples});
@@ -603,13 +617,13 @@ export function apply(ctx,config={}){
       if(!s||!store)return {project:{id:'unavailable',name:'当前项目'},mode:'normal',smart:{available:false,status:'no_project',reason:'当前会话没有可用的项目归属或记忆库。'},references:[]};
       const setting=experience?db().localJudgeSetting(s.project):null;
       const smart=smartStatus();
-      const activeSmart=setting===true&&smart.available;
-      const references=recallLedger.list(s.session,s.project).items.map(item=>({
+      const ledger=recallLedger.list(s.session,s.project);
+      const references=ledger.items.map(item=>({
         ...item,reasonLabel:publicRecallReasons()[item.reason]??item.reason,sourceSessionTitle:item.sourceTitle,
-        canOpenOriginal:true,canOpenSource:Boolean(item.evidenceId||item.rowId),canFeedback:item.canFeedback&&Boolean(item.evidenceId),
+        canOpenOriginal:item.openable!==false,canOpenSource:item.canSource!==false&&Boolean(item.evidenceId),canFeedback:item.canFeedback&&Boolean(item.evidenceId),
       }));
-      return {project:{id:s.project,name:path.basename(s.cwd)||'当前项目'},mode:activeSmart?'smart':'normal',smart,
-        references:references.map(({rowId,evidenceId,sourceTitle,...item})=>item),updatedAt:Date.now()};
+      return {project:{id:s.project,name:path.basename(s.cwd)||'当前项目'},mode:setting===true?'smart':'normal',smart,
+        references:references.map(({rowId,evidenceId,sourceTitle,openable,canSource,...item})=>item),truncated:ledger.dropped>0,updatedAt:Date.now()};
     };
     const ui=createMemoryUiService({getState:uiState,callbacks:{
       setMode:async({projectId,enabled})=>{
@@ -619,14 +633,13 @@ export function apply(ctx,config={}){
       readReference:async({sessionId,projectId,referenceId})=>{
         const s=uiScope(sessionId);const ref=s&&s.project===projectId?recallLedger.find(s.session,s.project,referenceId):null;
         if(!s||!ref)return {ok:false,code:'reference_not_found',message:'本次参考中没有这条记录。'};
-        let row=null,original='',label='';
+        let row=null,original='';
+        row=db().read(s.project,ref.evidenceId??ref.rowId);
         if(ref.kind==='knowledge'){
-          row=db().readKnowledge(s.project,ref.rowId);
-          if(row)original=[row.trigger,row.rule,row.check_text].filter(Boolean).join('\n\n');
-        }else{
-          row=db().read(s.project,ref.evidenceId??ref.rowId);
-          if(row)original=row.body??'';
+          const card=db().readKnowledge(s.project,ref.rowId);
+          if(card)row=db().read(s.project,card.memory_id);
         }
+        if(row)original=row.body??'';
         if(!row)return {ok:false,code:'source_not_found',message:'原记录已停用、被替换或不可读。'};
         return {id:ref.id,title:ref.title,originalText:original,originalFormat:'text',originalTruncated:false,
           source:{sessionTitle:ref.sourceTitle??(row.source?sourceTitle(row.source):null),title:ref.kind==='experience'?'原始教导':'项目记录',
@@ -639,7 +652,7 @@ export function apply(ctx,config={}){
         const contextRef=`ui:${s.session}/turn:${turn}/item:${ref.rowId}`;
         const result=saveExperienceFeedback(s,{id:ref.rowId,label:feedback,contextRef,sourceId:ref.evidenceId,version:ref.version});
         if(!result.recorded)return {recorded:false,code:'feedback_not_recorded',message:result.reason??'反馈未保存。'};
-        const notice=feedback==='useful'?'已记为有用，之后相同情境会优先参考。':feedback==='irrelevant'?'已记为不相关；仅本会话跳过这条经验。':feedback==='unhelpful'?'已记为无用，保留原文供复核。':'已弃用这条经验并停止自动召回，原记录仍保留。';
+        const notice=result.restored?'已解除之前的跳过或停用，并更新为当前的反馈。':feedback==='useful'?'已记为有用，之后相同情境会优先参考。':feedback==='irrelevant'?'已记为不相关；仅本会话跳过这条经验。':feedback==='unhelpful'?'已记为无用，保留原文供复核。':'已弃用这条经验并停止自动召回，原记录仍保留。';
         return {...result,notice};
       },
     }});

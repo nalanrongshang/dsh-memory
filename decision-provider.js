@@ -59,9 +59,11 @@ export function createDecisionProvider(config={}, {fetchImpl=globalThis.fetch,en
   const options=decisionConfig(config,env);
   if(!hasDecisionModel(options)||typeof fetchImpl!=='function')return null;
   const cache=new Map();
+  const health={state:'unverified',reason:null,lastAttemptAt:null,lastSuccessAt:null};
+  let attempt=0;
   const judge=async({query,candidates,signal})=>{
     if(signal?.aborted||typeof query!=='string'||!query.trim()||query.length>1600||sensitive(query)||
-      !Array.isArray(candidates)||candidates.length<1||candidates.length>12)return null;
+      !Array.isArray(candidates)||candidates.length<1||candidates.length>24)return null;
     const publicCandidates=candidates.map((item,index)=>({id:`case_${index+1}`,task:clean(item.cue,180),
       required:Array.isArray(item.guards?.required)?item.guards.required.map(value=>clean(value,160)).filter(Boolean).slice(0,6):[],
       excluded:Array.isArray(item.guards?.excluded)?item.guards.excluded.map(value=>clean(value,160)).filter(Boolean).slice(0,4):[],
@@ -69,29 +71,33 @@ export function createDecisionProvider(config={}, {fetchImpl=globalThis.fetch,en
     if(publicCandidates.some(item=>!item.task||!item.action||item.required.length===0))return null;
     const body={model:options.model,messages:[{role:'system',content:systemPrompt},{role:'user',content:JSON.stringify({current:query,candidates:publicCandidates})}],temperature:0,stream:false};
     const key=createHash('sha256').update(JSON.stringify(body)).digest('hex');
-    if(cache.has(key))return cache.get(key);
+    if(cache.has(key)){health.state='ready';health.reason=null;return cache.get(key);}
     const started=performance.now();
+    const currentAttempt=++attempt,attemptedAt=Date.now();
+    const fail=reason=>{if(currentAttempt===attempt){health.state='failed';health.reason=reason;health.lastAttemptAt=attemptedAt;}return null;};
+    const ready=()=>{if(currentAttempt===attempt){health.state='ready';health.reason=null;health.lastAttemptAt=attemptedAt;health.lastSuccessAt=Date.now();}};
     const timeout=AbortSignal.timeout(options.timeoutMs);
     const bounded=signal?AbortSignal.any([signal,timeout]):timeout;
     let response,payload;
     try{
       response=await fetchImpl(options.endpoint,{method:'POST',redirect:'error',signal:bounded,headers:{authorization:`Bearer ${options.apiKey}`,'content-type':'application/json'},body:JSON.stringify(body)});
-      if(!response.ok)return null;
+      if(!response.ok)return fail(response.status===401||response.status===403?'鉴权失败或密钥无效':response.status===404?'模型或接口不存在':response.status===429?'请求频率受限':`服务返回 HTTP ${response.status}`);
       const text=await response.text();
-      if(text.length>200000)return null;
-      payload=JSON.parse(text);
-    }catch{return null;}
+      if(text.length>200000)return fail('响应体过大');
+      try{payload=JSON.parse(text);}catch{return fail('服务未返回 JSON');}
+    }catch(error){if(signal?.aborted)return null;return fail(error?.name==='TimeoutError'||bounded.aborted?'调用超时':'无法连接服务');}
     if(signal?.aborted)return null;
     const message=payload?.choices?.[0]?.message;
     const content=typeof message?.content==='string'?message.content:Array.isArray(message?.content)?message.content.map(part=>part?.text??'').join(''):null;
-    if(typeof content!=='string'||content.length>12000)return null;
+    if(typeof content!=='string'||content.length>12000)return fail('响应格式不符合协议');
     const decisions=validateDecision(parseJson(content),candidates);
-    if(!decisions)return null;
+    if(!decisions)return fail('响应格式不符合协议');
     const result={decisions,model:payload?.model??options.model,latencyMs:Math.round(performance.now()-started)};
     cache.set(key,result);while(cache.size>64)cache.delete(cache.keys().next().value);
+    ready();
     observe?.({endpoint:options.endpoint,model:result.model,latencyMs:result.latencyMs,statuses:decisions.map(item=>item.status)});
     return result;
   };
-  judge.options=options;judge.clearCache=()=>cache.clear();judge.judge=judge;
+  judge.options=options;judge.health=health;judge.clearCache=()=>cache.clear();judge.judge=judge;
   return judge;
 }

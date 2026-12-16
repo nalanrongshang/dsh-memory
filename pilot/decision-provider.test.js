@@ -13,6 +13,7 @@ test('provider config requires an HTTPS or loopback endpoint and never accepts a
   assert.equal(hasDecisionModel(decisionConfig(config,{})),true);
   assert.equal(hasDecisionModel(decisionConfig({...config,decisionBaseUrl:'http://example.test/v1'},{})),false);
   assert.equal(hasDecisionModel(decisionConfig({decisionBaseUrl:'http://127.0.0.1:1234/v1'},{})),false);
+  assert.equal(hasDecisionModel(decisionConfig({...config,decisionBaseUrl:'http://127.0.0.1:1234/v1'},{})),true);
   assert.equal(hasDecisionModel(decisionConfig({...config,decisionApiKey:''},{})),false);
 });
 
@@ -30,6 +31,8 @@ test('provider sends bounded branch data, validates exact ids, and caches identi
   assert.equal(first.decisions.find(item=>item.id==='case_1').candidate.id,'a');
   await provider.judge({query:'帮我起草通知，面向入驻商户',candidates});
   assert.equal(calls,1);
+  assert.equal(provider.health.state,'ready');
+  assert.equal(provider.health.reason,null);
 });
 
 test('malformed, incomplete, unexpected or sensitive model replies fail closed',async()=>{
@@ -47,4 +50,20 @@ test('malformed, incomplete, unexpected or sensitive model replies fail closed',
   assert.equal(await provider.judge({query:'起草通知',candidates,signal:AbortSignal.abort()}),null);
   assert.equal(calls,0);
   assert.equal(validateDecision({applications:[{id:'case_1',status:'apply'},{id:'case_2',status:'unknown'}]},candidates).length,2);
+});
+
+test('provider health reports unverified, auth failure, timeout and malformed replies without hiding them',async()=>{
+  let mode='auth';
+  const provider=createDecisionProvider(config,{env:{},fetchImpl:async()=>{
+    if(mode==='auth')return {ok:false,status:401};
+    if(mode==='timeout'){const error=new Error('timed out');error.name='TimeoutError';throw error;}
+    if(mode==='bad')return {ok:true,text:async()=>JSON.stringify({choices:[{message:{content:'not json'}}]})};
+    return okResponse([{id:'case_1',status:'not_apply'},{id:'case_2',status:'apply'}]);
+  }});
+  assert.equal(provider.health.state,'unverified');
+  assert.equal(await provider.judge({query:'请起草通知',candidates}),null);
+  assert.equal(provider.health.state,'failed');assert.match(provider.health.reason,/鉴权/u);
+  mode='timeout';assert.equal(await provider.judge({query:'请起草通知',candidates}),null);assert.match(provider.health.reason,/超时/u);
+  mode='bad';assert.equal(await provider.judge({query:'请起草通知',candidates}),null);assert.match(provider.health.reason,/格式/u);
+  mode='ok';assert.ok(await provider.judge({query:'请起草通知',candidates}));assert.equal(provider.health.state,'ready');
 });

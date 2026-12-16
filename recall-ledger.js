@@ -30,7 +30,7 @@ export class RecallLedger {
     const current = this.#entries.get(key);
     if (current && current.project === project && current.turn === (turn ?? null)) return current.items;
     const items = [];
-    this.#entries.set(key, {project, turn: turn ?? null, items});
+    this.#entries.set(key, {project, turn: turn ?? null, items, dropped: 0});
     this.#trim();
     return items;
   }
@@ -58,10 +58,12 @@ export class RecallLedger {
       version: Number.isSafeInteger(input.version) && input.version > 0 ? input.version : 1,
       feedback: null,
       canFeedback: kind === 'experience',
+      openable: input.openable !== false,
+      canSource: input.canSource !== false,
     };
     const index = ledger.items.findIndex(item => item.id === id);
     if (index === -1) {
-      if (ledger.items.length >= 8) ledger.items.shift();
+      if (ledger.items.length >= 16) { ledger.items.shift(); ledger.dropped += 1; }
       ledger.items.push(next);
     } else {
       const previous = ledger.items[index];
@@ -72,10 +74,10 @@ export class RecallLedger {
 
   list(session, project) {
     const key = cleanId(session);
-    if (!key || !cleanId(project)) return {turn: null, items: []};
+    if (!key || !cleanId(project)) return {turn: null, items: [], dropped: 0};
     const ledger = this.#entries.get(key);
-    if (!ledger || ledger.project !== project) return {turn: null, items: []};
-    return {turn: ledger.turn, items: ledger.items.map(item => ({...item}))};
+    if (!ledger || ledger.project !== project) return {turn: null, items: [], dropped: 0};
+    return {turn: ledger.turn, items: ledger.items.map(item => ({...item})), dropped: ledger.dropped};
   }
 
   find(session, project, id) {
