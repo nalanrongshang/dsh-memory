@@ -87,6 +87,11 @@ test('smart mode sends a bounded branch request to the configured model and surf
     const branches=payload.candidates.filter(item=>item.familyId===familyId).map(item=>({
       id:item.id,
       status:item.required.includes('面向内部团队')?'applicable':'inapplicable',
+      checks:[...item.required,...item.excluded].map(condition=>({
+        condition,
+        status:item.excluded.includes(condition)?'not_matched':item.required.includes('面向内部团队')?'matched':'not_matched',
+        evidence:item.required.includes('面向内部团队')?['给内部同事','技术实现细节都要保留']:['不需要对外'],
+      })),
       support:item.required.includes('面向内部团队')?['给内部同事','技术实现细节都要保留']:['不需要对外'],
       missing:[],reason:'当前文字支持内部使用',
     }));
@@ -188,7 +193,7 @@ test('smart mode invokes the structured situation model from the start with only
     const payload=JSON.parse(wire.messages[1].content);
     const familyId=payload.families[0].id;
     const branches=payload.candidates.filter(item=>item.familyId===familyId).map(item=>({
-      id:item.id,status:'applicable',support:['面向内部团队'],missing:[],reason:'条件明确',
+      id:item.id,status:'applicable',checks:item.required.map(condition=>({condition,status:'matched',evidence:['面向内部团队']})),support:['面向内部团队'],missing:[],reason:'条件明确',
     }));
     const result={activity:{status:'active',evidence:['请编写交付简报']},taskFamilyId:familyId,slots:[],branches,reason:'当前请求'};
     return new Response(JSON.stringify({model:'test-model',choices:[{message:{content:JSON.stringify(result)}}]}),{status:200,headers:{'content-type':'application/json'}});

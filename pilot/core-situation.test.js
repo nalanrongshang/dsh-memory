@@ -107,19 +107,30 @@ test('model normalisation requires grounded active evidence and complete selecte
   const families = [{id: 'family', cue: '编写培训手册'}];
   const base = {
     activity: {status: 'active', evidence: ['请编写培训手册']}, taskFamilyId: 'family', slots: [],
-    branches: [{id: 'a', status: 'applicable', support: ['面向内部团队'], missing: [], reason: 'ok'}, {id: 'b', status: 'inapplicable', support: [], missing: [], reason: 'no'}],
+    branches: [
+      {id: 'a', status: 'applicable', checks: [{condition: '面向内部团队', status: 'matched', evidence: ['面向内部团队']}], support: ['面向内部团队'], missing: [], reason: 'ok'},
+      {id: 'b', status: 'inapplicable', checks: [{condition: '面向外部客户', status: 'not_matched', evidence: ['面向内部团队']}], support: [], missing: [], reason: 'no'},
+    ],
   };
   assert.ok(normalizeModelResult(base, {families, candidates: cards, query: '请编写培训手册，面向内部团队', facts: []}));
   assert.equal(normalizeModelResult({...base, activity: {status: 'active', evidence: ['']}}, {families, candidates: cards, query: '请编写培训手册', facts: []}), null);
   assert.equal(normalizeModelResult({...base, branches: base.branches.slice(0, 1)}, {families, candidates: cards, query: '请编写培训手册', facts: []}), null);
   const hallucinated = normalizeModelResult({...base, branches: [
-    {id: 'a', status: 'applicable', support: ['不存在的原文'], missing: [], reason: 'fake'}, base.branches[1],
+    {id: 'a', status: 'applicable', checks: [{condition: '面向内部团队', status: 'matched', evidence: ['不存在的原文']}], support: ['不存在的原文'], missing: [], reason: 'fake'}, base.branches[1],
   ] }, {families, candidates: cards, query: '请编写培训手册，面向内部团队', facts: []});
   assert.equal(hallucinated.branches.find(item => item.id === 'a').status, 'unknown');
   const factBacked = normalizeModelResult({...base, branches: [
-    {id: 'a', status: 'applicable', support: ['内部团队'], missing: [], reason: 'observed'}, base.branches[1],
+    {id: 'a', status: 'applicable', checks: [{condition: '面向内部团队', status: 'matched', evidence: ['内部团队']}], support: ['内部团队'], missing: [], reason: 'observed'}, base.branches[1],
   ] }, {families, candidates: cards, query: '请编写培训手册', facts: ['面向内部团队']});
   assert.equal(factBacked.branches.find(item => item.id === 'a').status, 'applicable');
+  const missingCheck = normalizeModelResult({...base, branches: [
+    {id: 'a', status: 'applicable', checks: [{condition: '面向内部团队', status: 'unknown', evidence: []}], support: ['请编写培训手册'], missing: [], reason: '未核对'}, base.branches[1],
+  ] }, {families, candidates: cards, query: '请编写培训手册，面向内部团队', facts: []});
+  assert.equal(missingCheck.branches.find(item => item.id === 'a').status, 'unknown');
+  const omittedChecks = normalizeModelResult({...base, branches: [
+    {id: 'a', status: 'applicable', support: ['面向内部团队'], missing: [], reason: '省略检查'}, base.branches[1],
+  ] }, {families, candidates: cards, query: '请编写培训手册，面向内部团队', facts: []});
+  assert.equal(omittedChecks.branches.find(item => item.id === 'a').status, 'unknown');
   const inactive = normalizeModelResult({activity: {status: 'inactive', evidence: ['上次']}, taskFamilyId: null, branches: []}, {families, candidates: cards, query: '上次编写培训手册', facts: []});
   assert.equal(inactive.frame.activity.status, 'inactive');
 });

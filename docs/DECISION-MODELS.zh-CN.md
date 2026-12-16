@@ -68,6 +68,9 @@
     {
       "id": "inner",
       "status": "applicable",
+      "checks": [
+        {"condition": "面向内部团队", "status": "matched", "evidence": ["面向内部团队"]}
+      ],
       "support": ["面向内部团队"],
       "missing": [],
       "reason": "受众明确且任务正在请求中"
@@ -75,6 +78,9 @@
     {
       "id": "outer",
       "status": "inapplicable",
+      "checks": [
+        {"condition": "面向外部客户", "status": "not_matched", "evidence": ["面向内部团队"]}
+      ],
       "support": ["面向内部团队"],
       "missing": [],
       "reason": "同一受众槽位互斥"
@@ -89,7 +95,9 @@
 - `activity.status` 只能是 `active`、`inactive`、`uncertain`；
 - `active` 时必须从 `families` 原样选一个 `taskFamilyId`，并为该任务族全部候选各返回且仅返回一项分支；
 - `branches[].status` 只能是 `applicable`、`inapplicable`、`unknown`；
-- `support` / `activity.evidence` / `slots[].evidence` 必须是 `current` 或 `observed_facts` 中连续出现的短句；改写或编造会被降级或使整份结果失效；
+- 带 required/excluded 的候选必须在 `branches[].checks` 中为每条条件返回且仅返回一项：`condition` 原样复制候选条件，`status` 只能是 `matched`、`not_matched`、`unknown`；无 guard 的默认分支使用空数组；
+- `applicable` 要求全部 required 为 `matched` 且全部 excluded 为 `not_matched`；`inapplicable` 要求至少一条 required 为 `not_matched` 或至少一条 excluded 为 `matched`；决定性的 `matched/not_matched` 检查必须带可定位证据，否则检查降为 `unknown`；
+- `support`、`checks[].evidence`、`activity.evidence`、`slots[].evidence` 必须是 `current` 或 `observed_facts` 中连续出现的短句；改写或编造会被降级或使整份结果失效；
 - `active` 但没有可定位的非泛化证据、选中家族覆盖不完整、ID 多出/缺失/重复、字段缺失或出现协议外字段时返回失败关闭；
 - 任务未活跃、历史提及、假设、否定、已完成、计划到以后或纯问规则时不能标为 `active`；
 - `provisional` 或用户标为“无用”的卡片即使通过条件判断，也只能成为待复核提示，不能自动升级为确定动作。
@@ -101,10 +109,11 @@
 1. 宿主重新归一化原始模型输出；provider 返回的 `normalized` 字段不作为可信结果；
 2. 任务活跃性和任务族必须来自请求中的枚举与候选；
 3. 选中任务族的分支必须完整覆盖，模型不能漏掉竞争分支；
-4. 模型标 `applicable` 但 support 不可定位时降级为 `unknown`；无 support 的 `inapplicable` 也要由本地明确反证或保留为 `unknown`；
-5. 本地明确 `inapplicable` 优先于模型 `applicable`，不能由模型覆盖；
-6. 默认分支只有在模型标 `applicable` 或本地条件层标 `default` 时才可作为兜底；模型明确标为 `unknown` 或 `inapplicable` 时保持静默；
-7. 最终策略由宿主执行：唯一适用且无未知竞争 → 给线索；缺一个会改变决策的条件 → 只问一个问题并绑定下一轮；多适用、冲突、第三选项、历史/否定/完成 → 静默。
+4. 逐条校验 `checks` 的条件名、数量、顺序无关的精确集合、证据可定位性和分支状态一致性；缺失、多出、重复、无证据或自相矛盾时降级为 `unknown`；
+5. 模型标 `applicable` 但无可定位的非泛化证据时降级为 `unknown`；无证据的 `inapplicable` 也要由本地明确反证或保留为 `unknown`；
+6. 本地明确 `inapplicable` 优先于模型 `applicable`，不能由模型覆盖；
+7. 默认分支只有在模型标 `applicable` 或本地条件层标 `default` 时才可作为兜底；模型明确标为 `unknown` 或 `inapplicable` 时保持静默；
+8. 最终策略由宿主执行：唯一适用且无未知竞争 → 给线索；缺一个会改变决策的条件 → 只问一个问题并绑定下一轮；多适用、冲突、第三选项、历史/否定/完成 → 静默。
 
 超时、鉴权失败、HTTP 错误、格式错误、候选快照变化或模型返回不自洽时不自动执行本地动作；有精确本地候选时只给 `reason: 'model_failed'` 的未验证提示，结构化条件明确缺失时最多继续本地确定性追问。
 

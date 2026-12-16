@@ -12,8 +12,8 @@ const reply = payload => ({ok: true, text: async () => JSON.stringify({model: 't
 const valid = {
   activity: {status: 'active', evidence: ['请编写交付简报']}, taskFamilyId: 'brief', slots: [],
   branches: [
-    {id: 'inner', status: 'applicable', support: ['面向内部团队'], missing: [], reason: '受众明确'},
-    {id: 'outer', status: 'inapplicable', support: ['面向内部团队'], missing: [], reason: '互斥'},
+    {id: 'inner', status: 'applicable', checks: [{condition: '面向内部团队', status: 'matched', evidence: ['面向内部团队']}], support: ['面向内部团队'], missing: [], reason: '受众明确'},
+    {id: 'outer', status: 'inapplicable', checks: [{condition: '面向外部客户', status: 'not_matched', evidence: ['面向内部团队']}], support: ['面向内部团队'], missing: [], reason: '互斥'},
   ],
 };
 
@@ -58,7 +58,7 @@ test('analyze fails closed on invalid protocol, invented evidence, unsafe input 
   assert.equal(provider.health.state, 'failed');
 
   const hallucinated = createDecisionProvider(config, {env: {}, fetchImpl: async () => reply({...valid, branches: [
-    {id: 'inner', status: 'applicable', support: ['原文根本没有的句子'], missing: [], reason: '编造'},
+    {id: 'inner', status: 'applicable', checks: [{condition: '面向内部团队', status: 'matched', evidence: ['原文根本没有的句子']}], support: ['原文根本没有的句子'], missing: [], reason: '编造'},
     valid.branches[1],
   ]})});
   const result = await hallucinated.analyze({query: '请编写交付简报，面向内部团队', families, candidates});

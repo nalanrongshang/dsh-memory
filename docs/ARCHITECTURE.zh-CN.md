@@ -1,6 +1,6 @@
 # DSH Memory 架构说明
 
-版本：0.10.0-beta.1。本文说明当前代码实际采用的边界；更完整的情境运行时说明见 [COGNITIVE-RUNTIME.zh-CN.md](COGNITIVE-RUNTIME.zh-CN.md)。
+版本：0.10.0-beta.2。本文说明当前代码实际采用的边界；更完整的情境运行时说明见 [COGNITIVE-RUNTIME.zh-CN.md](COGNITIVE-RUNTIME.zh-CN.md)。
 
 ## 1. 定位
 
@@ -90,7 +90,7 @@ DSH Memory 是通用 Agent 的**项目记忆与经验参考层**。它不接管�
 
 - evidence/support 必须能定位到当前文字或宿主事实；
 - 选中任务族必须完整覆盖；精确 ID 不能重复、多出或缺失；
-- 模型不能把缺少必要条件的候选强行标成 `applicable`；
+- 每条 required/excluded 条件必须对应一个 `checks`；缺失、证据不可定位、未列为 `matched/not_matched` 或与分支状态不一致时，分支降级为 `unknown`；
 - 本地明确反证优先；模型不能直接写库、暂停经验或修改用户设置；
 - 超时、鉴权失败、格式错误或返回不自洽时不自动放行动作；精确本地候选只保留为未验证提示，结构化条件明确缺失时最多继续本地一问。
 

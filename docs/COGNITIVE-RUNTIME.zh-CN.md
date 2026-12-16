@@ -1,6 +1,6 @@
 # 情境优先的持续记忆运行时（v0.10）
 
-版本：`0.10.0-beta.1`。这份文档描述当前代码实际执行的主路径；它是工程架构与可验证边界，不是“已经超过某个商业系统”的结论。
+版本：`0.10.0-beta.2`。这份文档描述当前代码实际执行的主路径；它是工程架构与可验证边界，不是“已经超过某个商业系统”的结论。
 
 ## 1. 问题边界
 
@@ -101,12 +101,14 @@ v0.9 的 `localRecall` 把四件事揉在规则和业务正则里；模型后来
   "taskFamilyId": "候选任务族 ID",
   "slots": [],
   "branches": [
-    {"id": "候选 ID", "status": "applicable", "support": ["原文或事实短句"], "missing": [], "reason": "简述"}
+    {"id": "候选 ID", "status": "applicable", "checks": [
+      {"condition": "候选 required/excluded 原样条件", "status": "matched", "evidence": ["原文或事实短句"]}
+    ], "support": ["原文或事实短句"], "missing": [], "reason": "简述"}
   ]
 }
 ```
 
-宿主仍做最后校验：重新归一化原始模型输出（不信任 provider 预归一化的结果）、当前文字中的 evidence、活跃任务、选中任务族的完整分支覆盖、精确候选 ID、support 可定位、排除条件不被模型删掉、本地明确反证优先。模型只可给有限枚举；不能生成新规范或新候选。任何请求超时、HTTP 错误、响应格式错误、候选快照改变都 fail-closed。
+宿主仍做最后校验：重新归一化原始模型输出（不信任 provider 预归一化的结果）、当前文字中的 evidence、活跃任务、选中任务族的完整分支覆盖、精确候选 ID、每条 required/excluded 条件的 `checks` 覆盖、support/条件证据可定位、排除条件不被模型删掉、本地明确反证优先。`applicable` 要求全部 required 为 `matched`、全部 excluded 为 `not_matched`；`inapplicable` 要求至少一条 required 为 `not_matched` 或一条 excluded 为 `matched`。检查缺失、多出、重复、缺证据或与分支状态不一致都会降级为 `unknown`。模型只可给有限枚举；不能生成新规范或新候选。任何请求超时、HTTP 错误、响应格式错误、候选快照改变都 fail-closed。
 
 ## 7. 反馈、修订与记忆整理
 

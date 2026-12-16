@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.0-beta.2
+
+- 决策模型的 `analyze` 协议新增逐条件 `checks`：每条 required/excluded 条件必须原样回传 `matched / not_matched / unknown` 与可定位证据。
+- 宿主按候选目录逐条校验检查覆盖：缺失、多出、重复、未提供证据或与分支状态不一致的检查会把分支降级为 `unknown`；不能只凭任务被请求就标 `applicable`。
+- 模型输出的条件检查会进入分支依据和缺失标签，继续驱动“只问一个改变决策的问题”与下一轮追问绑定；普通模式、反馈、暂停、版本和失败关闭行为不受影响。
+- 新的响应样例、限制和宿主校验规则见 `docs/DECISION-MODELS.zh-CN.md`。116 项单元测试与 DSH 隔离回归继续通过。
+
 ## 0.10.0-beta.1
 
 - 默认召回主流程改为 `CognitiveMemoryRuntime`：情境理解 → 五通道召回（exact / lexical / condition / state / semantic 提名）→ 三态适用性 → 宿主确定性分发；`recallPipeline: 'legacy'` 仅保留为冻结回归基线。

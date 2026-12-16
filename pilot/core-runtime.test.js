@@ -6,6 +6,7 @@ const evidence = ['mem_test'];
 const card = (id, familyId, cue, action, guards = {required: [], excluded: []}, fields = {}) => ({
   id, familyId, authored: true, cue, action, guards, evidence, ...fields,
 });
+const check = (condition, status, evidence = [condition]) => ({condition, status, evidence});
 const brief = (fields = {}) => [
   card('inner', 'brief', '编写交付简报', '保留全部技术细节', {required: ['面向内部团队'], excluded: []}, fields),
   card('outer', 'brief', '编写交付简报', '只写整体进度', {required: ['面向外部客户'], excluded: []}, fields),
@@ -85,8 +86,8 @@ test('structured model path verifies only grounded, covered and locally non-cont
   const model = {async analyze() { return {model: 'fake', result: {
     activity: {status: 'active', evidence: ['请编写交付简报']}, taskFamilyId: 'brief', slots: [],
     branches: [
-      {id: 'inner', status: 'applicable', support: ['面向内部团队'], missing: [], reason: '明确内部'},
-      {id: 'outer', status: 'inapplicable', support: ['面向内部团队'], missing: [], reason: '互斥'},
+      {id: 'inner', status: 'applicable', checks: [check('面向内部团队', 'matched')], support: ['面向内部团队'], missing: [], reason: '明确内部'},
+      {id: 'outer', status: 'inapplicable', checks: [check('面向外部客户', 'not_matched', ['面向内部团队'])], support: ['面向内部团队'], missing: [], reason: '互斥'},
     ],
   }}; }};
   const verified = await new CognitiveMemoryRuntime({model}).evaluate({query, cards, mode: 'smart'});
@@ -97,8 +98,8 @@ test('structured model path verifies only grounded, covered and locally non-cont
   const contradicted = {async analyze() { return {result: {
     activity: {status: 'active', evidence: ['请编写交付简报']}, taskFamilyId: 'brief', slots: [],
     branches: [
-      {id: 'inner', status: 'applicable', support: ['面向外部客户'], missing: [], reason: '错误'},
-      {id: 'outer', status: 'inapplicable', support: ['面向外部客户'], missing: [], reason: '错误'},
+      {id: 'inner', status: 'applicable', checks: [check('面向内部团队', 'matched', ['面向外部客户'])], support: ['面向外部客户'], missing: [], reason: '错误'},
+      {id: 'outer', status: 'inapplicable', checks: [check('面向外部客户', 'matched', ['面向外部客户'])], support: ['面向外部客户'], missing: [], reason: '错误'},
     ],
   }}; }};
   const safe = await new CognitiveMemoryRuntime({model: contradicted}).evaluate({query: '请编写交付简报，面向外部客户', cards, mode: 'smart'});
@@ -108,8 +109,8 @@ test('structured model path verifies only grounded, covered and locally non-cont
   const unsupportedCompetitor = {async analyze() { return {result: {
     activity: {status: 'active', evidence: ['请编写交付简报']}, taskFamilyId: 'family', slots: [],
     branches: [
-      {id: 'a', status: 'applicable', support: ['环境=生产'], missing: [], reason: 'ok'},
-      {id: 'b', status: 'inapplicable', support: [], missing: [], reason: '没证据也说不适用'},
+      {id: 'a', status: 'applicable', checks: [check('环境=生产', 'matched')], support: ['环境=生产'], missing: [], reason: 'ok'},
+      {id: 'b', status: 'inapplicable', checks: [check('阶段=验收', 'not_matched', [])], support: [], missing: [], reason: '没证据也说不适用'},
     ],
   }}; }};
   const guardedCards = [
@@ -127,8 +128,8 @@ test('runtime re-normalises raw model output and ignores forged provider normali
       result: {
         activity: {status: 'active', evidence: ['请编写交付简报']}, taskFamilyId: 'brief', slots: [],
         branches: [
-          {id: 'inner', status: 'applicable', support: ['原文没有的内部团队'], missing: [], reason: '编造'},
-          {id: 'outer', status: 'inapplicable', support: ['面向外部客户'], missing: [], reason: '互斥'},
+          {id: 'inner', status: 'applicable', checks: [check('面向内部团队', 'matched', ['原文没有的内部团队'])], support: ['原文没有的内部团队'], missing: [], reason: '编造'},
+          {id: 'outer', status: 'inapplicable', checks: [check('面向外部客户', 'not_matched', ['面向内部团队'])], support: ['面向内部团队'], missing: [], reason: '互斥'},
         ],
       },
       normalized: {
