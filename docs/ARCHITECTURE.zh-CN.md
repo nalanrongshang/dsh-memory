@@ -1,6 +1,6 @@
 # DSH Memory 架构说明
 
-版本：0.10.0-beta.2。本文说明当前代码实际采用的边界；更完整的情境运行时说明见 [COGNITIVE-RUNTIME.zh-CN.md](COGNITIVE-RUNTIME.zh-CN.md)。
+版本：0.10.0-beta.3。本文说明当前代码实际采用的边界；更完整的情境运行时说明见 [COGNITIVE-RUNTIME.zh-CN.md](COGNITIVE-RUNTIME.zh-CN.md)。
 
 ## 1. 定位
 

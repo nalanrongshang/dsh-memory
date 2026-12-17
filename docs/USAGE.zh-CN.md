@@ -5,6 +5,7 @@
 - Windows 上的 DeepSeek Harness Desktop；桌面版需要先正常启动过一次，以便生成 `~\.dsh\profiles\desktop`。
 - Node.js `>=22.16`（使用内建 `node:sqlite`）。
 - 公开 beta 的安装脚本不依赖 Python，不需要单独安装 npm 依赖即可运行普通模式。
+- 兼容 DSH Desktop 0.3.0-rc.3；经验核对工具使用命名空间名称 `dsh_memory_experience_read`，可与 `session-experience-notes` 等同时安装而不触发工具重名。
 
 ## 安装
 

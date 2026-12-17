@@ -2,7 +2,7 @@
 
 **跨会话的项目记忆与经验参考，为 DeepSeek Harness（DSH）插件而做。**
 
-当前版本：`v0.10.0-beta.2` · [MIT License](LICENSE) · **Beta，不是生产验收系统**
+当前版本：`v0.10.0-beta.3` · [MIT License](LICENSE) · **Beta，不是生产验收系统**
 
 DSH Memory 让同一工作目录下的新会话能够参考以前明确教过的工作方式，同时保留来源会话、适用条件、冲突和用户反馈。记忆是给主 Agent 的证据线索，不会替代主模型思考，也不会绕过权限或现场事实。
 
@@ -111,7 +111,7 @@ $env:DSH_MEMORY_DECISION_API_KEY = '<从密钥管理工具注入>'
 npm test
 ```
 
-当前 116 项单元测试覆盖记忆库、情境/多通道召回/三态分发、追问绑定、冲突与来源、反馈/回放、模型响应 fail-closed、决策提供器协议、原生 UI 服务与客户端组件。需要本机 DSH Desktop 的隔离验收：
+当前 117 项单元测试覆盖记忆库、情境/多通道召回/三态分发、追问绑定、冲突与来源、反馈/回放、模型响应 fail-closed、决策提供器协议、原生 UI 服务与客户端组件。需要本机 DSH Desktop 的隔离验收：
 
 ```powershell
 pwsh -NoProfile -File .\pilot\Test-DSHMemory.ps1

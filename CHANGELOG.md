@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.0-beta.3
+
+- 修复 DSH Desktop 0.3.0-rc.3 下的致命工具名冲突：0.3.0 对重复工具名直接抛错，`session-experience-notes` 已占用 `experience_read`，导致 `dsh-memory` 在注册工具时中止，后续 `/api/dsh-memory` 路由未注册，界面显示“记忆服务暂时不可用”。
+- 本插件的经验核对工具改用命名空间名称 `dsh_memory_experience_read`；自然语言意图、提示和宿主回归测试同步更新，不再依赖全局唯一的 `experience_read`。
+- DSH 隔离回归更新到 0.3.0 运行时：启动真实 Session/WorkingDirectory/Tools 服务，预置另一个插件占用 `experience_read`，断言记忆 UI 路由成功注册且 `get-state` 返回真实项目（不是 `unavailable`）。
+- 117 项单元测试通过；DSH 0.3.0 下默认、多分支、旧管线和本机模型回归通过。
+
 ## 0.10.0-beta.2
 
 - 决策模型的 `analyze` 协议新增逐条件 `checks`：每条 required/excluded 条件必须原样回传 `matched / not_matched / unknown` 与可定位证据。

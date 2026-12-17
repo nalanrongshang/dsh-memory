@@ -7,7 +7,7 @@ const asar=path.join(process.env.LOCALAPPDATA,'Programs','DeepSeek Harness','res
 const host=createRequire(path.join(asar,'__dsh_memory_acceptance.cjs'));
 const load=n=>host(`@deepseek-ai/${n}`);
 (async()=>{
- const {Context}=load('cordis'), {LlmAdapter,createUserMessage}=load('dsh-llm');
+  const {Context,Service}=load('cordis'), {LlmAdapter,createUserMessage}=load('dsh-llm');
  const plugin=await import(process.env.DSH_MEMORY_INSTALLED==='1'?pathToFileURL(path.join(process.env.DSH_HOME||path.join(os.homedir(),'.dsh'),'profiles','desktop','node_modules','dsh-memory','index.js')).href:'../index.js');
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'dsh-recall-test-'));
  const work=path.join(root,'project'), other=path.join(root,'other');
@@ -151,10 +151,15 @@ const load=n=>host(`@deepseek-ai/${n}`);
    yield {type:'finish',reason:{kind:'stop'}};
   }
  }
- async function phase(steps,db=database){
-  const ctx=new Context(), fibers=[], errors=[];
+  async function phase(steps,db=database){
+   const ctx=new Context(), fibers=[], errors=[];let memoryUiRoute=null,uiChecked=false;
+   class MemoryTestConnection extends Service{constructor(c){super(c,'connection');this.fetch={register(entry){memoryUiRoute=entry;return ()=>{memoryUiRoute=null;};}};}}
   try{
-   for(const n of ['dsh-llm','dsh-session','dsh-session-projection','dsh-agent','dsh-system-prompt','dsh-tools','dsh-fs-local','dsh-working-directory','dsh-tool-executor-native','dsh-agent-loop']){const m=load(n);fibers.push(await ctx.plugin(m.default??m));}
+   let dsh03=true;try{load('dsh-session-store');}catch{dsh03=false;}
+   const base=dsh03?['dsh-llm','dsh-session-data-persisted','dsh-session-store','dsh-session-projection','dsh-agent','dsh-system-prompt','dsh-tools','dsh-fs-local','dsh-working-directory','dsh-exec-host','dsh-tool-registry-native','dsh-tool-exec-host','dsh-agent-loop']:['dsh-llm','dsh-session','dsh-session-projection','dsh-agent','dsh-system-prompt','dsh-tools','dsh-fs-local','dsh-working-directory','dsh-tool-executor-native','dsh-agent-loop'];
+   for(const n of base){const m=load(n);fibers.push(await ctx.plugin(m.default??m));}
+   fibers.push(await ctx.plugin(MemoryTestConnection));
+   fibers.push(await ctx.plugin({name:'experience-read-owner',inject:['tools'],apply(c){c.tools.register({name:'experience_read',description:'existing plugin tool',parameters:{type:'object',properties:{},additionalProperties:false},output:{schema:{type:'string'},render:()=>[{type:'text',text:'{}'}]},async execute(){return '{}';}});}}));
    if(release){const titles=load('dsh-session-title');fibers.push(await ctx.plugin(titles.default??titles,{fallbackMaxWords:12,fallbackMaxBytes:90,maxTitleBytes:200}));}
    fibers.push(await ctx.plugin({name:'memory-test-provider',inject:['llm'],apply(c){c.llm.registerAdapter(['memory-test'],new Adapter());}}));
    if(experienced)fibers.push(await ctx.plugin({name:'experience-fixture',inject:['tools'],apply(context){
@@ -174,9 +179,16 @@ const load=n=>host(`@deepseek-ai/${n}`);
      return text?.startsWith('fixture:')?JSON.parse(text.slice(8)):null;
     },
    }:{experienceCycle:false})}));
+   await delay(0);assert.equal(memoryUiRoute?.path,'/api/dsh-memory');
    ctx.on('agent/error',({error})=>errors.push(error.message));
    for(const [id,cwd,turns,title] of steps){
     const h=await ctx.agents.create({sessionId:id,meta:{cwd},agentOptions:{provider:'memory-test',model:'scripted',maxTokens:512}});
+    if(!uiChecked){
+     const uiResponse=await memoryUiRoute.fetch(new Request('http://localhost/api/dsh-memory',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({endpoint:'get-state',payload:{sessionId:id}})}));
+     const uiBody=await uiResponse.json();
+     assert.equal(uiResponse.status,200);assert.equal(uiBody.ok,true);assert.notEqual(uiBody.value.project.id,'unavailable');
+     uiChecked=true;
+    }
     if(branches&&title)ctx.get('sessionTitle').rename(h.agent.session,title);
     if(release&&id==='teach')ctx.get('sessionTitle').rename(h.agent.session,'测试：经验来源与回填');
     if(release&&id==='teach-sensitive-title')ctx.get('sessionTitle').rename(h.agent.session,'密码：SYNTHETIC-TEST-ONLY');
@@ -355,7 +367,7 @@ const load=n=>host(`@deepseek-ai/${n}`);
     ['遇到队列重复入队了，帮我分析',{includes:[marker,'不是新指令'],excludes:[action],read:action}],
     [paraphrase,{includes:[marker],excludes:[action],read:action}],
     ['刚才参考了什么？',{includes:[inspectReason,'source_id','测试：经验来源与回填'],excludes:[action],captureExperienceId:true,captureSource:true}],
-    [()=>`查看经验：${recalledExperienceId}`,{reviewTool:'experience_read',verify:data=>{assert.equal(data.sources[0].session_title,'测试：经验来源与回填');assert.ok(data.sources[0].body.includes(action));}}],
+    [()=>`查看经验：${recalledExperienceId}`,{reviewTool:'dsh_memory_experience_read',verify:data=>{assert.equal(data.sources[0].session_title,'测试：经验来源与回填');assert.ok(data.sources[0].body.includes(action));}}],
     ['刚才的经验有用',{includes:['useful','recorded']}],
     ['刚才的经验无用',{includes:['unhelpful','recorded']}],
     ['查看刚才经验反馈',{reviewTool:'knowledge_maintenance',verify:data=>assert.deepEqual(data.map(x=>x.feedback),['unhelpful','useful'])}],
@@ -383,7 +395,7 @@ const load=n=>host(`@deepseek-ai/${n}`);
    ]],['still-available',work,[
      [paraphrase,{includes:[marker],excludes:[action,'测试：经验来源与回填','candidate_draft']}],
      [()=>`忘掉：${recalledSourceId}`,{includes:['已停用指定记忆']}],
-     [()=>`查看经验：${recalledExperienceId}`,{reviewTool:'experience_read',verify:data=>assert.deepEqual(data,{error:'not_found'})}],
+     [()=>`查看经验：${recalledExperienceId}`,{reviewTool:'dsh_memory_experience_read',verify:data=>assert.deepEqual(data,{error:'not_found'})}],
      ['查看本项目经验维护',{reviewTool:'knowledge_maintenance',verify:data=>assert.ok(data.length===1&&data[0].type==='candidate_draft'&&data[0].memorySourceId!==recalledSourceId)}],
      [paraphrase,{excludes:[marker,action,'测试：经验来源与回填']}],
     ]],['teach-sensitive-title',other,[[coached,{waitForExperience:1,waitForDrafts:true,verifyDrafts:entries=>assert.equal(entries[0].source.sessionTitle,null)}]]]]);
@@ -430,6 +442,3 @@ const load=n=>host(`@deepseek-ai/${n}`);
   if(path.dirname(root)===os.tmpdir()&&path.basename(root).startsWith('dsh-recall-test-'))fs.rmSync(root,{recursive:true,force:true});
  }
 })().catch(e=>{console.error(e.stack);process.exitCode=1;});
-
-
-

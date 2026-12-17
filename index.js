@@ -241,7 +241,10 @@ export function apply(ctx,config={}){
         sources:entry.evidence.slice(0,3).map(sourceId=>({id:sourceId,session_title:evidenceTitle(db().read(s.project,sourceId))})),paused:paused.has(entry.id)||Boolean(entry.legacyPaused),resume_id:entry.legacyPaused?entry.familyId:undefined})):undefined;
     return {items:rows.slice(0,24).map(r=>knowledgeCard(r,s.cwd)),truncated:rows.length>24,learned,paused_experience_ids:paused?[...paused].slice(0,24):undefined};
   },st=>knowledgeManagement.test(st.user));
-  register('experience_read','查看某条跨会话经验的触发语、做法、来源会话和证据指针。仅供核对，不修改数据。',
+  // DSH 0.3+ rejects duplicate tool names instead of warning. The
+  // session-experience-notes plugin owns the generic `experience_read` name,
+  // so this plugin uses a namespaced tool name to coexist safely.
+  register('dsh_memory_experience_read','查看某条跨会话经验的触发语、做法、来源会话和证据指针。仅供核对，不修改数据。',
     {},[],(_a,s,st)=>{
       const id=experienceRead.exec(st.user)?.[1];
       const item=consolidation().cards(s.project).find(entry=>entry.id===id);
@@ -532,7 +535,7 @@ export function apply(ctx,config={}){
         return next();
       }
       if(experience&&(maintenanceRequest.test(user)||experienceRead.test(user))){
-        const tool=experienceRead.test(user)?'experience_read':'knowledge_maintenance';
+        const tool=experienceRead.test(user)?'dsh_memory_experience_read':'knowledge_maintenance';
         state.hint=`用户要求核对经验。调用 ${tool}，如实报告结果；未知标题不要编造。`;
         return next();
       }

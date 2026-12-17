@@ -6,7 +6,7 @@ import test from 'node:test';
 import {apply} from '../index.js';
 import {MEMORY_UI_PATH} from '../ui-service.js';
 
-function harness(t,modelFetch=null,configOverrides={}) {
+function harness(t,modelFetch=null,configOverrides={},existingTools=[]) {
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'dsh-memory-ui-'));
   const originalFetch=globalThis.fetch;if(modelFetch)globalThis.fetch=modelFetch;
   const handlers=new Map(),promptContexts=[],tools=new Map(),disposers=[];let route=null;
@@ -14,13 +14,17 @@ function harness(t,modelFetch=null,configOverrides={}) {
   for(const id of ['teach-a','teach-b','query-ui'])sessions.set(id,{id,header:{cwd:root}});
   const ctx={
     logger:{warn(){},info(){}},
-    tools:{register(definition){tools.set(definition.name,definition);}},
+    tools:{register(definition){
+      if(tools.has(definition.name))throw new Error(`tool "${definition.name}" is already registered`);
+      tools.set(definition.name,definition);
+    }},
     on(name,handler){handlers.set(name,handler);},
     systemPrompt:{context(entry){promptContexts.push(entry);}},
     get(name){if(name==='workingDirectory')return {get:session=>session.header.cwd};return undefined;},
     effect(create){const dispose=create();if(typeof dispose==='function')disposers.push(dispose);},
     inject(_names,setup){setup({sessions:{get:id=>sessions.get(id)},connection:{fetch:{register(entry){route=entry;return ()=>{route=null;};}}},effect(create){const dispose=create();if(typeof dispose==='function')disposers.push(dispose);}});},
   };
+  for(const name of existingTools)tools.set(name,{name});
   apply(ctx,{database:path.join(root,'memory.sqlite'),semanticRecall:false,experienceCycle:true,
     decisionBaseUrl:'https://example.test/v1',decisionApiKey:'fake-testing-credential',decisionModel:'test-model',...configOverrides});
   t.after(()=>{if(modelFetch)globalThis.fetch=originalFetch;for(const dispose of disposers.reverse())try{dispose();}catch{}fs.rmSync(root,{recursive:true,force:true,maxRetries:3,retryDelay:50});});
@@ -31,8 +35,18 @@ function harness(t,modelFetch=null,configOverrides={}) {
     const response=await route.fetch(new Request(`http://localhost${route.path}`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({endpoint,payload})}));
     return {status:response.status,body:await response.json()};
   };
-  return {root,pre,prompt,call};
+  return {root,pre,prompt,call,tools};
 }
+
+test('host tool collisions do not abort plugin or UI route registration',async t=>{
+  const {call,tools}=harness(t,null,{},['experience_read']);
+  const response=await call('get-state',{sessionId:'query-ui'});
+  assert.equal(response.status,200);
+  assert.equal(response.body.ok,true);
+  assert.ok(response.body.value.project.id.startsWith('p_'));
+  assert.ok(tools.has('dsh_memory_experience_read'));
+  assert.ok(tools.has('experience_read'));
+});
 
 test('native UI toggles project mode and exposes the exact experience surfaced to the model',async t=>{
   const {pre,prompt,call}=harness(t);
