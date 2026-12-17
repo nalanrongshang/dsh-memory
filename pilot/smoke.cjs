@@ -442,3 +442,6 @@ const load=n=>host(`@deepseek-ai/${n}`);
   if(path.dirname(root)===os.tmpdir()&&path.basename(root).startsWith('dsh-recall-test-'))fs.rmSync(root,{recursive:true,force:true});
  }
 })().catch(e=>{console.error(e.stack);process.exitCode=1;});
+
+
+
