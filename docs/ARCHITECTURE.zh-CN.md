@@ -1,6 +1,6 @@
 # DSH Memory 架构说明
 
-版本：0.10.0-beta.3。本文说明当前代码实际采用的边界；更完整的情境运行时说明见 [COGNITIVE-RUNTIME.zh-CN.md](COGNITIVE-RUNTIME.zh-CN.md)。
+版本：0.11.0-beta.1。主流程分为[记忆形成和反思](LEARNING.zh-CN.md)与[情境运行时](COGNITIVE-RUNTIME.zh-CN.md)。
 
 ## 1. 定位
 
@@ -104,7 +104,7 @@ DSH Memory 是通用 Agent 的**项目记忆与经验参考层**。它不接管�
 
 `ui-service.js` 在宿主通过 `connection.fetch.register` 注册 `/api/dsh-memory`，只接受 POST JSON。浏览器不能提交任意的 `projectId`：宿主从 `sessionId` 反查当前工作目录和项目，再执行操作。
 
-四个操作：
+五个操作：
 
 | Endpoint | 用途 | 一致性保证 |
 |---|---|---|
@@ -112,6 +112,7 @@ DSH Memory 是通用 Agent 的**项目记忆与经验参考层**。它不接管�
 | `set-mode` | 普通/智能模式切换 | 调用与文本命令相同的 `applyRecallMode`；写后重读，未生效返回错误 |
 | `read-reference` | 按需打开本次参考的原文或来源 | 只允许当前会话参考账中的 ID，不能跨项目枚举 |
 | `feedback` | 记录经验反馈 | 调用与对话反馈相同的 `saveExperienceFeedback`；写后重读确认 |
+| `resolve-candidate` | 确认项目候选或忽略 | 从会话反查项目，校验候选仍然有效，事务写入后重读 |
 
 同一会话的切换和反馈在宿主侧串行执行；失败不会在界面中被乐观标记为成功。
 

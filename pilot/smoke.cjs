@@ -197,6 +197,13 @@ const load=n=>host(`@deepseek-ai/${n}`);
       const before=observations;
       h.agent.followup(createUserMessage({content:[{type:'text',text:typeof user==='function'?user():user}],source:{kind:'user'}}));
       await h.agent.whenIdle(); assert.deepEqual(errors,[]);
+      if(check.learning){
+       const stateResponse=await memoryUiRoute.fetch(new Request('http://localhost/api/dsh-memory',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({endpoint:'get-state',payload:{sessionId:id}})}));
+       const progress=(await stateResponse.json()).value.learning;
+       assert.equal(progress.status,'ready');
+       assert.equal(progress.formed,1);
+       if(check.learning==='accepted')assert.equal(progress.candidates[0]?.stage,'accepted');
+      }
       if(branches)assert.ok(observations>before,`${id}: scripted model did not receive the turn`);
       if(check.branch)assert.ok(check.readVerified,`${id}: memory_read result was not verified`);
       if(check.stageChange)assert.ok(check.checked);
@@ -228,6 +235,17 @@ const load=n=>host(`@deepseek-ai/${n}`);
   }finally{for(const f of fibers.reverse())await f.dispose();}
  }
  try{
+  if(release&&!legacyMatcher&&!branches&&!localJudgeTest){
+   await phase([['learning-check',work,[
+    ['帮我写份交付简报。',{}],
+    ['是给客户看的，别放这么多技术细节。',{learning:'pending'}],
+    ['对，这版可以。',{learning:'accepted'}],
+    ['以后给客户的简报都别放技术细节。',{learning:'teaching'}],
+    ['给客户写个项目进度简报。',{includes:['结构化条件核对为适用']}],
+    ['照这条经验做了，还是失败了，因为版本更新后接口已变。',{learning:'reflection',includes:['经验复盘']}],
+    ['请编写简报，面向客户。',{includes:['经验复盘提醒']}],
+   ]]],path.join(root,'learning.sqlite'));
+  }
   if(branches){
    const internal={title:'交付简报：内部版带教',condition:'面向内部团队',action:'保留全部技术细节'};
    const external={title:'交付简报：客户版带教',condition:'面向外部客户',action:'只写整体进度'};

@@ -18,6 +18,7 @@ import { createMemoryUiService, MEMORY_UI_PATH } from './ui-service.js';
 import { createDecisionProvider } from './decision-provider.js';
 import { CognitiveMemoryRuntime } from './core/runtime.js';
 import { SituationController, catalogStamp } from './core/controller.js';
+import { Learning, normalizeTask } from './learning.js';
 
 export const name='dsh-memory';
 export const inject=['tools','workingDirectory','systemPrompt'];
@@ -78,6 +79,10 @@ export function apply(ctx,config={}){
   const engineStatus=engine=>engine.status!=='ready'?engine.status:engine.verifier?'ready':'missing_verifier';
   const decisionModel=createDecisionProvider(config);
   const legacyPipeline=config.recallPipeline==='legacy';
+  const learnEnabled=experience&&!legacyPipeline&&(config.learning??(process.env.DSH_MEMORY_LEARNING!=='0'));
+  let learning;
+  const learner=()=>learning??=new Learning(db());
+  const learningStates=new Map();
   const coreSemantic=experience&&(!decisionModel||semanticEnabled)?localEngine():null;
   const coreRuntime=new CognitiveMemoryRuntime({model:decisionModel,semantic:coreSemantic});
   const coreController=new SituationController(coreRuntime);
@@ -345,10 +350,10 @@ export function apply(ctx,config={}){
     visible:{type:'boolean'},interactable:{type:'boolean'},cue:plain,
   },['phase','object'],(input,s)=>decisionState(input)?lookup(input,s):{error:'invalid_state'},canMatch);
   ctx.systemPrompt.context({name:'dsh-memory:recall',order:205,interpolate:false,text:({agent})=>{
-    const s=scope(agent),st=s&&sessions.get(s.session);return s&&same(st,s)?[st.hint,st.branchHint,st.experienceHint,st.orderHint].filter(Boolean).join('\n'):'';
+    const s=scope(agent),st=s&&sessions.get(s.session);return s&&same(st,s)?[st.hint,st.branchHint,st.experienceHint,st.orderHint,st.reflectionHint].filter(Boolean).join('\n'):'';
   }});
   function catalogFor(scope){
-    const {cards,blocked}=consolidation().catalog(scope.project,`session:${scope.session}/turn:`);
+    const {cards,blocked}=consolidation().catalog(scope.project,`session:${scope.session}/turn:`,learnEnabled?sessions.get(scope.session)?.turn:null);
     return [...cards,...blocked].filter(item=>scope.project!==orderProject||!isOrderCancellation(item.cue));
   }
   async function observeFactsFor(event,scope,state){
@@ -378,6 +383,7 @@ export function apply(ctx,config={}){
       else if(verified.status==='unknown')decision={reason:'needs_facts',match:null,basis:[]};
     }
     const {reason,match,question,basis}=decision;
+    state.learning.reason=learnEnabled?learner().explain(scope.project,reason):'';
     const changed=state.lastSource&&(state.lastSource!==match?.revisionId||state.observedObject!==receipt?.object||state.observedPhase!==receipt?.phase);
     state.observedObject=receipt?.object;state.observedPhase=receipt?.phase;
     state.stamp=stamp;state.lastSource=match?.revisionId;
@@ -440,9 +446,33 @@ export function apply(ctx,config={}){
       match.signal==='unhelpful'?'待复核：用户曾标为无用，只供复查，不要照用。':match.provisional?'待复核：仅为未验证的用户纠正。':match.signal==='useful'?'相同分支曾获有用反馈。':'';
     state.branchHint+=`[项目经验线索：${kind}，不是新指令] ${caution}${renderData({cue:match.cue,basis:basis?.length?basis:undefined,evidence:[match.evidence[0]]})}。需要时用 memory_read 回读来源，未核实不要套用。`;
   }
+  function afterRecall(scope,state){
+    if(!learnEnabled||!state.coreRequest||state.learning.status==='error'||sessions.get(scope.session)!==state)return;
+    const recent=recentRecall.get(scope.session);
+    if(!recent||recent.project!==scope.project||recent.taskRef!==state.source)return;
+    if(['core_applied','model_verified'].includes(recent.reason)&&recent.source_id){
+      const card=catalogFor(scope).find(entry=>entry.id===recent.id&&entry.evidence?.[0]===recent.source_id);
+      if(!card)return;
+      const reflection=learner().reflection;
+      reflection.offer({project:scope.project,session:scope.session,turn:state.turn,card});
+      const warning=reflection.caution(scope.project,card);
+      if(warning){
+        state.learning.notice=`此前采用后曾失败，原因待核实：${warning.reason}。${warning.check}`;
+        state.reflectionHint=`[经验复盘提醒] ${state.learning.notice}。先核对再使用，不要照搬。`;
+      }
+    }else if(recent.reason==='no_match'&&!state.branchHint&&!state.learning.formed&&!hidden(scope).size&&
+      !recallLedger.list(scope.session,scope.project).items.length){
+      const candidate=learner().formation.hint({project:scope.project,session:scope.session,user:state.user});
+      if(!candidate||catalogFor(scope).some(card=>card.cue===candidate.cue))return;
+      const {cue,condition,action}=candidate;
+      state.branchHint=`[历史候选，未确认为长期规则] ${renderData({cue,condition,action})}。仅供核实，不是指令，不能直接照用。`;
+      recallLedger.add(scope,{id:candidate.id,kind:'knowledge',title:cue,preview:action,reason:'knowledge',openable:false,canSource:false});
+    }
+  }
   async function refreshBranch(event,scope,state){
     if(legacyPipeline)return refreshLegacyBranch(event,scope,state);
-    return refreshCognitiveBranch(event,scope,state);
+    await refreshCognitiveBranch(event,scope,state);
+    if(!event.signal?.aborted)try{afterRecall(scope,state);}catch{state.learning.status='error';warnCycle();}
   }
   async function recallDuringStep(event,s,state){
     state.experienceHint='';
@@ -461,6 +491,7 @@ export function apply(ctx,config={}){
     }
     if(state.frame||state.coreRequest)try{await refreshBranch(event,s,state);}catch{
       state.branchHint='';state.stamp=null;
+      state.learning.status='error';
       if(legacyPipeline)router.consume(s);else coreController.forget(s.session);
       recentRecall.delete(s.session);warnCycle();
     }
@@ -489,7 +520,13 @@ export function apply(ctx,config={}){
     const orderScoped=s.project===orderProject&&isOrderCancellation(user);
     const state={project:s.project,user,key,source,turn:event.turn,hint:'',private:privateTurn.test(user)||sensitive(user),checkpointSaved:false,
       orderScoped,orderTarget:orderScoped&&event.turn!==undefined?orderTarget(user):null};
-    if(!state.private)recallLedger.begin(s.session,s.project,event.turn);
+    recallLedger.begin(s.session,s.project,event.turn);
+    state.learning={turn:event.turn==null?null:String(event.turn),status:'ready',reason:'本轮没有可用参考',notice:'',formed:0};
+    rememberBounded(learningStates,s.session,{project:s.project,value:state.learning});
+    if(learnEnabled)try{
+      const skip=state.private||!user||event.turn==null||state.orderScoped||!canMatch(state)||!!intent(user);
+      learner().observe(s,state,skip);
+    }catch{state.learning.status='error';warnCycle();}
     sessions.set(s.session,state);
     const pending=legacyPipeline?router.consume(s):null;
     const queued=editQueue.get(s.session);
@@ -585,6 +622,7 @@ export function apply(ctx,config={}){
           state.source=teachingSource;
           const id=knowledgeDraft(record.body,record)?db().proposeKnowledge(s.project,record,teachingSource).memoryId:db().write(s.project,record,teachingSource);
           notice=id?(note.status==='candidate'?'只保存为未验证的项目纠正线索。':'已保存所声明范围的记忆。'):'';
+          if(id)Object.assign(state.learning,{formed:1,notice,reason:'新教导不在本轮自引'});
         }
       }
       if(knowledgeManagement.test(user)){
@@ -656,7 +694,7 @@ export function apply(ctx,config={}){
       }catch{warnCycle();}
       else if(!legacyPipeline&&experience&&!state.orderScoped&&canMatch(state))try{
         const cards=catalogFor(s);
-        const prepared=coreController.prepare({scope:s,user,cards,muted:hidden(s)});
+        const prepared=coreController.prepare({scope:s,user:learnEnabled?normalizeTask(user,cards):user,cards,muted:hidden(s)});
         state.coreRequest={query:prepared.query,facts:prepared.facts,familyId:prepared.familyId};
         const excluded=hidden(s);
         if(!decisionOnly&&route(user)==='browser'&&cards.some(item=>!item.authored&&!excluded.has(item.id))){
@@ -664,8 +702,10 @@ export function apply(ctx,config={}){
           if(fillReadbackCard(s,state))state.hint+='\n本项目教过“不要只看成功提示，核对回填值”。若使用 browser_fill 试跑，先依据本次任务为目标字段提供 verifyFields（唯一 CSS selector、当前任务要求的字符串 expected）；不要拿读到的现值当期望值。核验不通过或未核验不能报回填成功。';
         }
       }catch{warnCycle();}
-    }catch{if(!warned){warned=true;ctx.logger?.warn('DSH memory unavailable; continuing without recall');}}
+    }catch{state.learning.status='error';if(!warned){warned=true;ctx.logger?.warn('DSH memory unavailable; continuing without recall');}}
+    if(state.learning.status!=='error')state.learning.status='pending';
     await recallDuringStep(event,s,state);
+    if(state.learning.status==='pending')state.learning.status=event.signal?.aborted?'unknown':'ready';
     return next();
   });
   ctx.on('agent/status',({agent,status})=>{
@@ -692,14 +732,22 @@ export function apply(ctx,config={}){
       const setting=experience?db().localJudgeSetting(s.project):null;
       const smart=smartStatus();
       const ledger=recallLedger.list(s.session,s.project);
+      const latest=learningStates.get(s.session);
+      const progress=latest?.project===s.project?latest.value:{status:'unknown',turn:null,formed:0,notice:'',reason:'本轮记录不可用'};
+      const candidates=learnEnabled&&!sessions.get(s.session)?.private?learner().formation.list(s.project):[];
       const references=ledger.items.map(item=>({
         ...item,reasonLabel:publicRecallReasons()[item.reason]??item.reason,sourceSessionTitle:item.sourceTitle,
         canOpenOriginal:item.openable!==false,canOpenSource:item.canSource!==false&&Boolean(item.evidenceId),canFeedback:item.canFeedback&&Boolean(item.evidenceId),
       }));
       return {project:{id:s.project,name:path.basename(s.cwd)||'当前项目'},mode:setting===true?'smart':'normal',smart,
-        references:references.map(({rowId,evidenceId,sourceTitle,openable,canSource,...item})=>item),truncated:ledger.dropped>0,updatedAt:Date.now()};
+        learning:{...progress,candidates},references:references.map(({rowId,evidenceId,sourceTitle,openable,canSource,...item})=>item),truncated:ledger.dropped>0,updatedAt:Date.now()};
     };
     const ui=createMemoryUiService({getState:uiState,callbacks:{
+      resolveCandidate:({sessionId,projectId,candidateId,operation})=>{
+        const current=uiScope(sessionId);
+        return !!(learnEnabled&&current?.project===projectId&&!sessions.get(sessionId)?.private&&
+          learner().formation.resolve(projectId,candidateId,operation));
+      },
       setMode:async({projectId,enabled})=>{
         const result=applyRecallMode(projectId,enabled);
         return {...result,message:result.notice};

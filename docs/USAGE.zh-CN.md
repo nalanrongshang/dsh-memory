@@ -1,5 +1,7 @@
 # 安装与使用
 
+升级前请完全退出 DSH，备份本机数据目录。新版增加[本轮沉淀、候选确认和失败复盘](LEARNING.zh-CN.md)，无需导入旧聊天。更新后完全重启桌面端，包括托盘进程。
+
 ## 环境
 
 - Windows 上的 DeepSeek Harness Desktop；桌面版需要先正常启动过一次，以便生成 `~\.dsh\profiles\desktop`。

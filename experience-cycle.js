@@ -98,8 +98,8 @@ export class ExperienceCycle {
       return {processed:pending.length,compiled};
     }catch(error){this.db.exec('ROLLBACK');throw error;}
   }
-  catalog(project, excludeSession=null){
-    const rows=this.db.prepare(`SELECT c.pattern,r.id,r.body,c.edition,(? IS NOT NULL AND substr(r.source,1,length(?))=?) AS same_session
+  catalog(project, excludeSession=null, currentTurn=null){
+    const rows=this.db.prepare(`SELECT c.pattern,r.id,r.body,r.source,r.status,c.edition,(? IS NOT NULL AND substr(r.source,1,length(?))=?) AS same_session
       FROM recall_records r LEFT JOIN experience_compiled c ON r.id=c.memory_id
       WHERE r.project=? AND r.kind='experience' AND (c.pattern IS NOT NULL OR c.edition<? OR (c.edition IS NULL AND r.family='other'))
       AND (r.status='active' OR (r.status='candidate' AND r.created>=?))
@@ -115,6 +115,9 @@ export class ExperienceCycle {
       if(raw?.startsWith('!')){conflicts.add(raw.slice(1));continue;}
       const pattern=raw&&decode(raw);
       if(!pattern)continue;
+      const previousTeaching=row.same_session&&currentTurn!=null&&pattern.authored&&!pattern.provisional&&
+        row.status==='active'&&!row.source.startsWith(`${excludeSession}${currentTurn}/`)&&!row.source.startsWith(`${excludeSession}unknown/`);
+      if(row.same_session&&currentTurn!=null&&!previousTeaching)continue;
       const familyId=`exp_${hash(`${project}:${pattern.key}`).slice(0,32)}`;
       const key=pattern.guards?`${pattern.key}:${hash(signature(pattern.guards))}`:pattern.key;
       const actionKey=normalizedCue(pattern.action);
@@ -127,7 +130,7 @@ export class ExperienceCycle {
       const id=`exp_${hash(`${project}:${key}`).slice(0,32)}`;
       const item=groups.get(key)??{...pattern,key,id,familyId,branchId:id,evidence:[],evidenceCount:0};
       groups.set(key,item);
-      if(row.same_session)continue;
+      if(row.same_session&&!previousTeaching)continue;
       item.evidenceCount++;
       if(item.evidence.length<3)item.evidence.push(row.id);
       if(!pattern.provisional)item.provisional=false;

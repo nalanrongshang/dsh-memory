@@ -38,6 +38,62 @@ function harness(t,modelFetch=null,configOverrides={},existingTools=[]) {
   return {root,pre,prompt,call,tools};
 }
 
+test('same-session teaching is usable next turn; a failed task alone is not evidence of adoption',async context=>{
+  const {pre,prompt,call}=harness(context);
+  const sessionId='query-ui';
+  const read=async()=> (await call('get-state',{sessionId})).body.value;
+  await pre(sessionId,1,'以后给客户的简报都别放技术细节。');
+  assert.equal((await read()).learning.formed,1);
+  assert.equal((await read()).references.length,0);
+  await pre(sessionId,2,'给客户写个项目进度简报。');
+  assert.match(prompt(),/结构化条件核对为适用/);
+  await pre(sessionId,3,'任务又失败了。');
+  await pre(sessionId,4,'请编写简报，面向客户。');
+  assert.doesNotMatch(prompt(),/经验复盘提醒/);
+  await pre(sessionId,5,'照这条经验做了，还是失败了，因为版本更新后接口已变。');
+  assert.match((await read()).learning.notice,/复盘/);
+  await pre(sessionId,6,'请编写简报，面向客户。');
+  assert.match(prompt(),/经验复盘提醒/);
+  await pre(sessionId,7,'请编写简报，面向内部团队。');
+  assert.doesNotMatch(prompt(),/经验复盘提醒|结构化条件核对为适用/);
+  await pre(sessionId,8,'请编写简报，面向客户。');
+  assert.match(prompt(),/经验复盘提醒/);
+  await pre(sessionId,9,'照这条经验复测了，通过了。');
+  await pre(sessionId,10,'请编写简报，面向客户。');
+  assert.doesNotMatch(prompt(),/经验复盘提醒/);
+  assert.match(prompt(),/结构化条件核对为适用/);
+});
+
+test('learning can be disabled independently of explicit memory',async context=>{
+  const {pre,call}=harness(context,null,{learning:false});
+  const sessionId='teach-b';
+  await pre(sessionId,1,'帮我写份交付简报。');
+  await pre(sessionId,2,'是给客户看的，别放这么多技术细节。');
+  assert.deepEqual((await call('get-state',{sessionId})).body.value.learning.candidates,[]);
+  await pre(sessionId,3,'记住：本项目使用中文。');
+  assert.equal((await call('get-state',{sessionId})).body.value.learning.formed,1);
+});
+
+test('corrections, acceptance and project confirmation are different operations',async context=>{
+  const {pre,call,prompt}=harness(context);
+  const sessionId='teach-a';
+  const read=async()=> (await call('get-state',{sessionId})).body.value;
+  await pre(sessionId,1,'帮我写份交付简报。');
+  await pre(sessionId,2,'是给客户看的，别放这么多技术细节。');
+  assert.equal((await read()).learning.candidates[0]?.stage,'pending');
+  await pre(sessionId,3,'对，这版可以。');
+  const [candidate]=(await read()).learning.candidates;
+  assert.equal(candidate.stage,'accepted');
+  await pre('query-ui',1,'请编写交付简报，面向客户。');
+  assert.match(prompt(),/历史候选/);
+  assert.doesNotMatch(prompt(),/结构化条件核对为适用/);
+  const response=await call('resolve-candidate',{sessionId,candidateId:candidate.id,operation:'confirm'});
+  assert.equal(response.body.ok,true);
+  assert.equal((await read()).learning.candidates.length,0);
+  await pre('query-ui',2,`请${candidate.cue}，${candidate.condition}。`);
+  assert.match(prompt(),/结构化条件核对为适用/);
+});
+
 test('host tool collisions do not abort plugin or UI route registration',async t=>{
   const {call,tools}=harness(t,null,{},['experience_read']);
   const response=await call('get-state',{sessionId:'query-ui'});

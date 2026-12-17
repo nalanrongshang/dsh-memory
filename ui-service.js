@@ -13,6 +13,7 @@ export const MEMORY_UI_ENDPOINTS = Object.freeze([
   'set-mode',
   'read-reference',
   'feedback',
+  'resolve-candidate',
 ]);
 
 const MODES = new Set(['normal', 'smart']);
@@ -26,6 +27,7 @@ const MAX_REASON = 500;
 const MAX_SOURCE_TITLE = 240;
 const MAX_EXCERPT = 8_000;
 const MAX_ORIGINAL = 200_000;
+const MAX_CANDIDATES = 32;
 
 const isObject = value => typeof value === 'object' && value !== null && !Array.isArray(value);
 const cleanString = (value, max) => typeof value === 'string'
@@ -67,6 +69,37 @@ function normalizeReference(raw, index) {
   };
 }
 
+function validId(value) {
+  return typeof value === 'string' && value.length > 0 && value.length <= 200
+    && value === value.trim() && !/[\u0000-\u001f\u007f]/u.test(value);
+}
+
+function normalizeLearning(raw) {
+  const status = raw.status === 'ready' && Number.isSafeInteger(raw.formed) && raw.formed >= 0
+    ? 'ready' : ['pending', 'error'].includes(raw.status) ? raw.status : 'unknown';
+  const candidates = [];
+  const seen = new Set();
+  if (Array.isArray(raw.candidates)) {
+    for (const item of raw.candidates.slice(0, MAX_CANDIDATES)) {
+      if (!isObject(item) || !validId(item.id) || seen.has(item.id)) continue;
+      if (item.stage !== 'pending' && item.stage !== 'accepted') continue;
+      const cue = cleanString(item.cue, MAX_REFERENCE_TITLE);
+      const action = cleanString(item.action, 1_000);
+      if (!cue || !action) continue;
+      seen.add(item.id);
+      candidates.push({ id: item.id, cue, condition: cleanString(item.condition, MAX_REASON), action, stage: item.stage });
+    }
+  }
+  return {
+    turn: cleanNullableString(raw.turn, 200),
+    status,
+    reason: cleanString(raw.reason, MAX_REASON),
+    formed: status === 'ready' ? raw.formed : null,
+    notice: cleanString(raw.notice, 1_000),
+    candidates,
+  };
+}
+
 function normalizeState(raw) {
   if (!isObject(raw)) throw toolError('invalid_state', '记忆状态格式无效。', 503);
   const projectRaw = isObject(raw.project) ? raw.project : {};
@@ -91,6 +124,7 @@ function normalizeState(raw) {
       reason: cleanString(smartRaw.reason, MAX_ERROR_MESSAGE) || null,
     },
     references,
+    ...(isObject(raw.learning) ? { learning: normalizeLearning(raw.learning) } : {}),
     updatedAt: typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : null,
     truncated: cleanBoolean(raw.truncated, false),
     ...(cleanString(raw.notice, MAX_NOTICE) ? { notice: cleanString(raw.notice, MAX_NOTICE) } : {}),
@@ -212,7 +246,7 @@ function responseJson(body, status = 200, extraHeaders = {}) {
   });
 }
 
-export function createMemoryUiService({ getState, callbacks = {} } = {}) {
+export function createMemoryUiService({ getState, callbacks = {}, resolveCandidate = callbacks?.resolveCandidate } = {}) {
   if (typeof getState !== 'function') throw new TypeError('createMemoryUiService requires getState');
   if (!isObject(callbacks)) throw new TypeError('callbacks must be an object');
 
@@ -374,11 +408,40 @@ export function createMemoryUiService({ getState, callbacks = {} } = {}) {
     });
   }
 
+  async function dispatchResolveCandidate({ sessionId, candidateId, operation }, signal) {
+    if (!validId(sessionId) || !validId(candidateId) || !['confirm', 'dismiss'].includes(operation)) {
+      throw toolError('invalid_request', '会话、候选标识或处理方式无效。', 400);
+    }
+    if (typeof resolveCandidate !== 'function') {
+      throw toolError('unavailable', '当前宿主未接入候选处理。', 503);
+    }
+    return withSessionLock(sessionId, async () => {
+      const before = await stateFor(sessionId, signal);
+      const projectId = before.project.id;
+      const candidate = before.learning?.candidates.find(item => item.id === candidateId);
+      if (!candidate || projectId === 'unavailable') {
+        throw toolError('candidate_not_found', '当前会话中没有这条候选，请刷新后再试。', 404);
+      }
+      signal?.throwIfAborted();
+      let resolved;
+      try {
+        resolved = await resolveCandidate({ sessionId, projectId, candidateId, operation });
+      } catch (error) {
+        const mapped = mapHostError(error, 'candidate_failed', '处理候选失败，请刷新后重试。');
+        throw toolError(mapped.code, mapped.message, mapped.status);
+      }
+      if (resolved !== true) throw toolError('candidate_refused', '候选未处理，请刷新后重试。', 409);
+      const state = await stateFor(sessionId, signal);
+      return { state, candidateId, operation };
+    });
+  }
+
   async function dispatch(endpoint, payload, { signal } = {}) {
     const body = isObject(payload) ? payload : {};
     if (!MEMORY_UI_ENDPOINTS.includes(endpoint)) {
       throw toolError('unknown_endpoint', '未知的记忆界面接口。', 404);
     }
+    if (endpoint === 'resolve-candidate') return dispatchResolveCandidate(body, signal);
     const sessionId = cleanString(body.sessionId, 200);
     if (!sessionId) throw toolError('invalid_request', '缺少当前会话标识。', 400);
     if (endpoint === 'get-state') return dispatchGetState({ ...body, sessionId }, signal);

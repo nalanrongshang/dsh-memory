@@ -2,7 +2,11 @@
 
 **跨会话的项目记忆与经验参考，为 DeepSeek Harness（DSH）插件而做。**
 
-当前版本：`v0.10.0-beta.3` · [MIT License](LICENSE) · **Beta，不是生产验收系统**
+当前版本：`v0.11.0-beta.1` · [MIT License](LICENSE) · **Beta，不是生产验收系统**
+
+**本轮沉淀**记录新学到的内容，**本次参考**记录提供给主模型的线索。这轮学到一条新经验、同时参考零条旧经验，是正常结果。支持从部分中文写作纠正中生成项目候选，并在用户明确反馈采用经验仍然失败后，提供后续核查提醒。详见[沉淀与反思](docs/LEARNING.zh-CN.md)。
+
+**English:** This beta learns bounded, project-local candidates from supported Chinese writing corrections. Accepting a deliverable is not approval of a permanent rule. Explicit feedback that a recommendation was tried and failed can attach a temporary, source-specific check. This is local, rule-based triage, not autonomous root-cause inference. Set `DSH_MEMORY_LEARNING=0` before starting the host to disable the learning path.
 
 DSH Memory 让同一工作目录下的新会话能够参考以前明确教过的工作方式，同时保留来源会话、适用条件、冲突和用户反馈。记忆是给主 Agent 的证据线索，不会替代主模型思考，也不会绕过权限或现场事实。
 

@@ -7,6 +7,8 @@ export const hasGuardSyntax=text=>/^(?:请)?(?:记住[：:]\s*)?(?:以后|下次
 
 export function conditionalTeaching(text){
   if(/仅本次|仅这次|只[这本]次|这次例外|不要记|别(?:记|保存)|不保存|不用保存/u.test(text))return null;
+  const directed=/^(?:请)?以后(?:给|发给|面向)(客户|外部客户|内部团队|管理层|领导|同事|合作方)的(简报|报告|周报|邮件|方案|通知|纪要|总结|汇报|材料)[，,]?都(别|不要|必须|要|先|只)([^，,。；;？?!！\r\n]{2,100})[。！!]?$/u.exec(text.trim());
+  if(directed)return conditionalTeaching(`下次遇到编写${directed[2]}，${directed[3]}${directed[4]}；仅当：面向${directed[1]}`);
   const correction=/^(?:这里|刚才|这步)?(?:不对|错了)[，,]\s*([^，,。；;]{4,40}?)(?:应该|需要|要)(先[^。！？!?]{3,150})[。！!]?$/u.exec(text.trim());
   if(correction){
     const result=conditionalTeaching(`下次遇到${correction[1]}，${correction[2]}`);

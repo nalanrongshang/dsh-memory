@@ -279,6 +279,49 @@
         return result.value;
       }
 
+      function learningLabel(learning) {
+        if (learning.status === 'ready' && Number.isSafeInteger(learning.formed) && learning.formed >= 0) {
+          return `本轮沉淀 (${learning.formed})`;
+        }
+        if (learning.status === 'pending') return '本轮沉淀 · 学习中';
+        if (learning.status === 'error') return '本轮沉淀 · 学习失败';
+        return '本轮沉淀 · 未知';
+      }
+
+      function learningPanel(learning, pendingId, resolve, refresh) {
+        const candidates = Array.isArray(learning.candidates) ? learning.candidates : [];
+        return h('div', { style: S.panel, role: 'region', 'aria-label': '本轮沉淀' },
+          h('div', { style: S.panelHeader },
+            h('span', null, learningLabel(learning)),
+            h('button', { type: 'button', style: S.tinyButton(false), onClick: refresh }, '刷新'),
+          ),
+          learning.reason ? h('div', { style: learning.status === 'error' ? S.error : S.meta }, learning.reason) : null,
+          learning.notice ? h('div', { style: { ...S.detail, whiteSpace: 'pre-wrap' } }, learning.notice) : null,
+          candidates.length ? h('div', { style: S.meta }, `项目候选 (${candidates.length}) · 确认后才记为项目规则`) : null,
+          candidates.length ? h('div', { style: S.list, role: 'list', 'aria-label': '学习候选' },
+            candidates.map(item => h('div', { key: item.id, style: S.card, role: 'listitem' },
+              h('div', { style: S.cardHeader },
+                h('span', { style: S.kind }, item.stage === 'accepted' ? '交付物已接受 · 规则待确认' : '规则待确认'),
+                h('span', { style: S.title }, item.cue),
+              ),
+              item.condition ? h('div', { style: S.meta }, `适用条件：${item.condition}`) : null,
+              h('div', { style: S.detail }, `做法：${item.action}`),
+              h('div', { style: S.actions },
+                h('button', {
+                  type: 'button', style: S.tinyButton(false, 'success'), disabled: Boolean(pendingId),
+                  onClick: () => resolve(item.id, 'confirm'),
+                }, '项目内记住'),
+                h('button', {
+                  type: 'button', style: S.tinyButton(false), disabled: Boolean(pendingId),
+                  onClick: () => resolve(item.id, 'dismiss'),
+                }, '忽略'),
+                pendingId === item.id ? h('span', { style: S.meta, role: 'status' }, '处理中…') : null,
+              ),
+            )),
+          ) : null,
+        );
+      }
+
       function MemoryControls(props) {
         const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : '';
         const [state, setState] = React.useState(null);
@@ -288,17 +331,19 @@
         const [actionError, setActionError] = React.useState('');
         const [notice, setNotice] = React.useState('');
         const [switching, setSwitching] = React.useState('');
-        const [open, setOpen] = React.useState(false);
+        const [panel, setPanel] = React.useState('');
+        const open = panel === 'references';
+        const learningOpen = panel === 'learning';
+        const [pendingCandidate, setPendingCandidate] = React.useState('');
         const [panelLoading, setPanelLoading] = React.useState(false);
         const [pendingFeedback, setPendingFeedback] = React.useState('');
         const [feedbackErrors, setFeedbackErrors] = React.useState({});
         const [views, setViews] = React.useState({});
         const mounted = React.useRef(true);
         const stateRef = React.useRef(null);
-        const requestRef = React.useRef(0);
+        const syncRef = React.useRef({});
         const sessionRef = React.useRef(sessionId);
 
-        stateRef.current = state;
         sessionRef.current = sessionId;
 
         React.useEffect(() => {
@@ -306,32 +351,57 @@
           return () => { mounted.current = false; };
         }, []);
 
-        const fetchState = React.useCallback(async ({ quiet = false, signal } = {}) => {
-          if (!sessionId) return null;
-          const requestId = requestRef.current + 1;
-          requestRef.current = requestId;
+        const startRequest = React.useCallback(() => {
+          const scope = syncRef.current;
+          const version = ++scope.version;
+          const active = () => mounted.current && sessionRef.current === sessionId && scope === syncRef.current;
+          const latest = () => active() && version === scope.version;
+          const apply = next => {
+            if (!latest()) return false;
+            const previous = stateRef.current;
+            if (Number.isFinite(next.updatedAt) && Number.isFinite(previous?.updatedAt)
+              && next.updatedAt < previous.updatedAt) return false;
+            if (previous?.learning?.turn !== next.learning?.turn || previous?.project?.id !== next.project?.id) {
+              scope.turnVersion += 1;
+              setViews({});
+              setFeedbackErrors({});
+              setActionError('');
+              setNotice('');
+            }
+            stateRef.current = next;
+            setState(next);
+            setLoadError('');
+            setSyncError('');
+            setLoading(false);
+            return true;
+          };
+          return { active, latest, apply };
+        }, [sessionId]);
+
+        const fetchState = React.useCallback(async ({ quiet = false, signal, background = false } = {}) => {
+          const scope = syncRef.current;
+          if (!sessionId || scope.sessionId !== sessionId || (background && scope.reading)) return;
+          const request = startRequest();
+          scope.reading = request;
           if (!quiet) setLoading(true);
           try {
             const next = await callApi('get-state', { sessionId }, signal);
-            if (mounted.current && requestRef.current === requestId && sessionRef.current === sessionId) {
-              setState(next);
-              setLoadError('');
-              setSyncError('');
-              setLoading(false);
-            }
-            return next;
+            request.apply(next);
           } catch (error) {
-            if (mounted.current && requestRef.current === requestId && sessionRef.current === sessionId && error?.name !== 'AbortError') {
+            if (request.latest() && error?.name !== 'AbortError') {
               const message = errorText(error, '无法读取当前项目的记忆状态');
               if (stateRef.current) setSyncError(message);
               else setLoadError(message);
               setLoading(false);
             }
-            throw error;
+          } finally {
+            if (scope.reading === request) scope.reading = null;
           }
-        }, [sessionId]);
+        }, [sessionId, startRequest]);
 
         React.useEffect(() => {
+          syncRef.current = { sessionId, version: 0, turnVersion: 0 };
+          stateRef.current = null;
           if (!sessionId) return undefined;
           setState(null);
           setLoading(true);
@@ -340,7 +410,8 @@
           setActionError('');
           setNotice('');
           setSwitching('');
-          setOpen(false);
+          setPanel('');
+          setPendingCandidate('');
           setPanelLoading(false);
           setPendingFeedback('');
           setFeedbackErrors({});
@@ -350,70 +421,70 @@
           return () => { controller?.abort(); };
         }, [sessionId, fetchState]);
 
-        // While the panel is open, follow new turns without making the user
-        // click refresh. The host ledger resets at the start of each turn, so a
-        // stale snapshot must never keep presenting itself as the current one.
+        const learning = state?.learning;
+        const pollMs = panel ? 3000 : learning?.status === 'pending' ? 5000 : 15000;
         React.useEffect(() => {
-          if (!open || !sessionId) return undefined;
-          if (typeof globalThis.setInterval !== 'function') return undefined;
-          const timer = globalThis.setInterval(() => {
+          if (!sessionId || typeof globalThis.setInterval !== 'function') return undefined;
+          const refresh = () => {
             if (globalThis.document?.hidden) return;
-            fetchState({ quiet: true }).catch(() => {});
-          }, 1500);
-          return () => globalThis.clearInterval?.(timer);
-        }, [open, sessionId, fetchState]);
+            fetchState({ quiet: true, background: true });
+          };
+          const timer = globalThis.setInterval(refresh, pollMs);
+          globalThis.document?.addEventListener?.('visibilitychange', refresh);
+          return () => {
+            globalThis.clearInterval?.(timer);
+            globalThis.document?.removeEventListener?.('visibilitychange', refresh);
+          };
+        }, [pollMs, sessionId, fetchState]);
 
         const switchMode = React.useCallback(async mode => {
           if (!sessionId || switching || !state || state.mode === mode) return;
           if (mode === 'smart' && state.smart?.available === false) return;
-          const actionSession = sessionId;
+          const request = startRequest();
           setSwitching(mode);
           setActionError('');
           setNotice('');
           try {
-            const next = await callApi('set-mode', { sessionId: actionSession, mode });
-            if (!mounted.current || sessionRef.current !== actionSession) return;
+            const next = await callApi('set-mode', { sessionId, mode });
+            if (!request.active()) return;
             if (!next || next.mode !== mode) {
               setActionError('模式切换未生效，当前模式未改变');
               setSyncError('模式切换结果未确认');
               return;
             }
-            setState(next);
-            setSyncError('');
+            if (!request.apply(next)) return fetchState({ quiet: true });
             if (next.notice) setNotice(next.notice);
           } catch (error) {
-            if (mounted.current && sessionRef.current === actionSession && error?.name !== 'AbortError') {
+            if (request.active() && error?.name !== 'AbortError') {
               setActionError(errorText(error, '无法切换当前项目的记忆模式'));
             }
           } finally {
-            if (mounted.current && sessionRef.current === actionSession) setSwitching('');
+            if (request.active()) setSwitching('');
           }
-        }, [sessionId, switching, state]);
+        }, [sessionId, switching, state, startRequest, fetchState]);
 
-        const toggleReferences = React.useCallback(async () => {
-          const nextOpen = !open;
-          setOpen(nextOpen);
+        const togglePanel = async name => {
+          const next = panel === name ? '' : name;
+          setPanel(next);
           setActionError('');
-          if (!nextOpen || !sessionId) return;
-          const actionSession = sessionId;
-          setPanelLoading(true);
-          try {
-            await fetchState({ quiet: true });
-          } catch (error) {
-            if (mounted.current && sessionRef.current === actionSession && error?.name !== 'AbortError') {
-              setSyncError(errorText(error, '刷新本次参考失败'));
-            }
-          } finally {
-            if (mounted.current && sessionRef.current === actionSession) setPanelLoading(false);
-          }
-        }, [open, sessionId, fetchState]);
+          const scope = syncRef.current;
+          const refresh = {};
+          scope.panelRefresh = refresh;
+          setPanelLoading(Boolean(next));
+          if (!next) return;
+          await fetchState({ quiet: true });
+          if (mounted.current && syncRef.current === scope && scope.panelRefresh === refresh) setPanelLoading(false);
+        };
 
         const loadDetails = React.useCallback(async (reference, part) => {
           if (!sessionId || !reference?.id) return;
-          const actionSession = sessionId;
+          const scope = syncRef.current;
+          const turnVersion = scope.turnVersion;
+          const currentTurn = () => mounted.current && sessionRef.current === sessionId
+            && syncRef.current === scope && scope.turnVersion === turnVersion;
           const current = views[reference.id];
           if (current?.data) {
-            if (!mounted.current || sessionRef.current !== actionSession) return;
+            if (!currentTurn()) return;
             setViews(previous => {
               const existing = previous[reference.id];
               if (!existing?.data) return previous;
@@ -440,8 +511,8 @@
             },
           }));
           try {
-            const data = await callApi('read-reference', { sessionId: actionSession, referenceId: reference.id, part: 'all' });
-            if (!mounted.current || sessionRef.current !== actionSession) return;
+            const data = await callApi('read-reference', { sessionId, referenceId: reference.id, part: 'all' });
+            if (!currentTurn()) return;
             setViews(previous => ({
               ...previous,
               [reference.id]: {
@@ -453,7 +524,7 @@
               },
             }));
           } catch (error) {
-            if (mounted.current && sessionRef.current === actionSession && error?.name !== 'AbortError') {
+            if (currentTurn() && error?.name !== 'AbortError') {
               setViews(previous => ({
                 ...previous,
                 [reference.id]: {
@@ -471,35 +542,67 @@
         const sendFeedback = React.useCallback(async (reference, feedback) => {
           if (!sessionId || !reference?.id || pendingFeedback) return;
           if (reference.canFeedback === false) return;
-          const actionSession = sessionId;
+          const request = startRequest();
           const pendingKey = `${reference.id}:${feedback}`;
           setPendingFeedback(pendingKey);
           setFeedbackErrors(previous => ({ ...previous, [reference.id]: '' }));
           setActionError('');
           try {
-            const result = await callApi('feedback', { sessionId: actionSession, referenceId: reference.id, feedback });
-            if (!mounted.current || sessionRef.current !== actionSession) return;
+            const result = await callApi('feedback', { sessionId, referenceId: reference.id, feedback });
+            if (!request.active()) return;
             if (!result?.state || result.feedback !== feedback) {
               setFeedbackErrors(previous => ({ ...previous, [reference.id]: '反馈未确认保存' }));
               return;
             }
-            setState(result.state);
+            if (!request.apply(result.state)) return fetchState({ quiet: true });
             if (result.notice) setNotice(result.notice);
           } catch (error) {
-            if (mounted.current && sessionRef.current === actionSession && error?.name !== 'AbortError') {
+            if (request.active() && error?.name !== 'AbortError') {
               setFeedbackErrors(previous => ({
                 ...previous,
                 [reference.id]: errorText(error, '反馈未保存，请稍后重试'),
               }));
             }
           } finally {
-            if (mounted.current && sessionRef.current === actionSession) setPendingFeedback('');
+            if (request.active()) setPendingFeedback('');
           }
-        }, [sessionId, pendingFeedback]);
+        }, [sessionId, pendingFeedback, startRequest, fetchState]);
+
+        const resolveCandidate = async (candidateId, operation) => {
+          const scope = syncRef.current;
+          if (scope.resolving || state !== stateRef.current) return;
+          scope.resolving = true;
+          const request = startRequest();
+          setPendingCandidate(candidateId);
+          setActionError('');
+          setNotice('');
+          try {
+            const result = await callApi('resolve-candidate', { sessionId, candidateId, operation });
+            if (!request.active()) return;
+            if (!result?.state || result.candidateId !== candidateId || result.operation !== operation) {
+              throw new Error('候选处理结果未确认，请刷新核对。');
+            }
+            if (!request.apply(result.state)) return fetchState({ quiet: true });
+            if (result.state.learning?.turn !== learning.turn) return;
+            const after = result.state.learning?.candidates?.find(item => item.id === candidateId);
+            if (after) {
+              setActionError('候选状态尚未同步，请刷新核对。');
+            } else {
+              setNotice(operation === 'confirm' ? '已在当前项目记住。' : '已忽略这条候选。');
+            }
+          } catch (error) {
+            if (request.active() && stateRef.current?.learning?.turn === learning.turn) {
+              setActionError(errorText(error, '候选处理失败，请刷新后重试。'));
+            }
+          } finally {
+            scope.resolving = false;
+            if (request.active()) setPendingCandidate('');
+          }
+        };
 
         if (!sessionId) return null;
 
-        if (!state && loading) {
+        if (syncRef.current.sessionId !== sessionId || (!state && loading)) {
           return h('div', { style: S.root, 'data-dsh-memory': 'loading' },
             h('div', { style: S.row },
               h('span', { style: S.hint, role: 'status' }, '记忆 · 加载中…'),
@@ -583,13 +686,23 @@
               type: 'button',
               style: S.button(open),
               'aria-expanded': open,
-              onClick: () => { toggleReferences().catch(() => {}); },
-            }, `本次参考${panelLoading ? '…' : ` (${references.length})`}`),
+              onClick: () => { togglePanel('references'); },
+            }, `本次参考${open && panelLoading ? '…' : ` (${references.length})`}`),
+            learning ? h('button', {
+              type: 'button',
+              style: S.button(learningOpen),
+              'aria-expanded': learningOpen,
+              title: learning.reason || learning.notice || '查看本轮学习情况',
+              onClick: () => { togglePanel('learning'); },
+            }, learningLabel(learning)) : null,
             modeHint ? h('span', { style: S.warning, title: modeHint }, modeHint) : null,
           ),
           actionError ? h('div', { style: S.error, role: 'alert' }, actionError) : null,
           notice ? h('div', { style: S.notice, role: 'status' }, notice) : null,
           syncError ? h('div', { style: S.warning, role: 'status' }, `同步中断：${syncError}`) : null,
+          learningOpen && learning
+            ? learningPanel(learning, pendingCandidate, resolveCandidate, () => fetchState({ quiet: true }))
+            : null,
           open ? h('div', { style: S.panel, role: 'region', 'aria-label': '本次参考' },
             h('div', { style: S.panelHeader },
               h('span', null, `当前项目：${state.project?.name || '当前项目'} · ${currentModeLabel}`),
@@ -720,7 +833,7 @@
             name: 'conversation.composer.dock',
             id: 'dsh-memory-controls',
             order: 30,
-            label: '记忆模式与本次参考',
+            label: '记忆模式、本次参考与本轮沉淀',
           }, MemoryControls));
         },
       };
